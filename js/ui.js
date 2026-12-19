@@ -116,6 +116,8 @@ export const dayShort = (iso) => ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam
 export function haptic(ms = 12) { try { navigator.vibrate?.(ms); } catch {} }
 
 // Toast
+export const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 export function toast(html, ms = 2600) {
   const el = h(`<div class="toast">${html}</div>`);
   document.body.appendChild(el);

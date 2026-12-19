@@ -26,6 +26,7 @@ const blankPlayer = () => ({
   skins: { base: true },
   cheersSent: 0,
   bonusXp: 0,        // XP reçus grâce à l'autre
+  goalsDone: {},     // coups de pouce perso cochés « c'est fait » : id -> date
 });
 
 const fresh = () => ({
@@ -259,9 +260,21 @@ export function sendChallenge(idea, reward) {
   update((s) => {
     s.challenges.unshift({
       id: 'c' + Date.now().toString(36), from: s.me, to: other(s.me), text: idea.text,
-      kind: idea.kind, goal: idea.goal, reward, created: today(), due: addDays(today(), idea.days),
+      kind: idea.kind, goal: idea.goal ?? 1, reward, created: today(), due: addDays(today(), idea.days),
     });
     s.feed.unshift({ t: Date.now(), who: s.me, kind: 'goal', text: idea.text });
+  });
+}
+
+// Un coup de pouce écrit à la main : c'est la personne qui le reçoit qui le coche.
+export function markGoalDone(c) {
+  update((s) => {
+    const p = s.players[s.me];
+    p.goalsDone = p.goalsDone || {};
+    if (p.goalsDone[c.id]) return;
+    p.goalsDone[c.id] = today();
+    s.feed.unshift({ t: Date.now(), who: s.me, kind: 'goalDone', text: c.text });
+    s.feed = s.feed.slice(0, 40);
   });
 }
 
@@ -302,6 +315,10 @@ export function challengeProgress(s, c) {
   if (c.kind === 'sleep8') {
     const v = days.filter((d) => (p.days[d]?.sleepMin || 0) >= 480).length;
     return { v: Math.min(v, 1), goal: 1, done: v >= 1 };
+  }
+  if (c.kind === 'custom') {
+    const d = p.goalsDone?.[c.id];
+    return { v: d ? 1 : 0, goal: 1, done: !!d };
   }
   if (c.kind === 'early') {
     const v = p.runs.filter((r) => inWindow(r.date) && new Date(r.start).getHours() < 8).length;

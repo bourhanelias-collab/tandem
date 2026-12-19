@@ -216,7 +216,7 @@ export async function pushSync() {
   const s = store.get();
   if (!configured.sync() || !s.sync.duoCode || !s.me || s.demo) return;
   const p = s.players[s.me];
-  const payload = { days: p.days, runs: p.runs.map(({ path, ...r }) => r), xp: p.xp, bonusXp: p.bonusXp || 0, badges: p.badges, skin: p.skin, claimed: p.claimed };
+  const payload = { days: p.days, runs: p.runs.map(({ path, ...r }) => r), xp: p.xp, bonusXp: p.bonusXp || 0, goalsDone: p.goalsDone || {}, badges: p.badges, skin: p.skin, claimed: p.claimed };
   await sb('rpc/tandem_push', {
     method: 'POST',
     body: JSON.stringify({ p_duo: s.sync.duoCode, p_player: s.me, p_data: payload, p_challenges: s.challenges.filter((c) => c.from === s.me), p_feed: s.feed.filter((f) => f.who === s.me).slice(0, 20) }),

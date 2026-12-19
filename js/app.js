@@ -3,7 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 import { PLAYERS, ROUTES, SEASON, BADGES, SKINS, CHALLENGE_IDEAS, REWARDS, MISSIONS, CHEERS, DIFF_LABEL, LEVEL_NAMES, other, toKm } from './data.js';
 import * as store from './store.js';
-import { icon, blob, trackEyes, $, $$, h, fmtNum, fmtPace, fmtDur, fmtSleep, ago, dayShort, haptic, toast, sheet, confetti, ring, countUp } from './ui.js';
+import { icon, blob, trackEyes, $, $$, h, fmtNum, fmtPace, fmtDur, fmtSleep, ago, dayShort, haptic, toast, esc, sheet, confetti, ring, countUp } from './ui.js';
 import { openRun } from './run.js';
 import * as integ from './integrations.js';
 
@@ -48,7 +48,7 @@ function notifyCheers() {
     // affiché après un éventuel encouragement, pour ne pas se chevaucher
     setTimeout(() => { toast(`💛 +${n} XP grâce à ${THEM().name}`, 3600); haptic([20, 60, 20]); }, 4600);
   }
-  const fresh = s.feed.filter((f) => f.who !== s.me && (f.kind === 'cheer' || f.kind === 'invite' || f.kind === 'goal') && f.t > (s.sync.cheerSeen || 0));
+  const fresh = s.feed.filter((f) => f.who !== s.me && (f.kind === 'cheer' || f.kind === 'invite' || f.kind === 'goal' || f.kind === 'goalDone') && f.t > (s.sync.cheerSeen || 0));
   if (!fresh.length) return;
   const f = fresh[0];
   toast(`💛 <b>${THEM().name}</b> ${feedText(f, s)}`, 4200);
@@ -280,9 +280,10 @@ function feedText(f, s) {
   const other_ = PLAYERS[other(f.who)].name;
   if (f.kind === 'run') return `${mine ? 'as bouclé' : 'a bouclé'} un footing${r ? ` sur « ${r.name} »` : ''} 🎉`;
   if (f.kind === 'cheer') return mine ? `as encouragé ${other_} : « ${f.text} »` : `t'encourage : « ${f.text} »`;
-  if (f.kind === 'goal') return mine ? `as proposé un objectif à ${other_} : « ${f.text} »` : `te propose un objectif : « ${f.text} »`;
+  if (f.kind === 'goal') return mine ? `as proposé un objectif à ${other_} : « ${esc(f.text)} »` : `te propose un objectif : « ${esc(f.text)} »`;
+  if (f.kind === 'goalDone') return mine ? `as relevé le coup de pouce « ${esc(f.text)} » 🎉` : `a relevé ton coup de pouce « ${esc(f.text)} » 🎉 À toi de tenir ta promesse 🎁`;
   if (f.kind === 'invite') return mine ? `as proposé à ${other_} de courir « ${r?.name} » ensemble` : `te propose de courir « ${r?.name} » ensemble 🏃`;
-  return f.text || '';
+  return esc(f.text || '');
 }
 
 function flyXP(from, xp) {
@@ -525,9 +526,10 @@ function Duo() {
       const late = store.today() > c.due;
       return `<div class="chal ${pr.done ? 'done' : ''} ${late && !pr.done ? 'late' : ''} ${forMe ? 'for-me' : 'by-me'}">
         <div class="chal-h"><span>${forMe ? `${PLAYERS[c.from].name} croit en toi` : `Proposé à ${PLAYERS[c.to].name}`}</span><span>${pr.done ? 'Réussi 🎉' : late ? 'On retente ?' : 'jusqu\'au ' + new Date(c.due + 'T12:00').toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric' })}</span></div>
-        <b>${c.text}</b>
+        <b>${esc(c.text)}</b>
         <div class="chal-bar"><i style="width:${Math.min(100, (pr.v / pr.goal) * 100)}%"></i></div>
-        <p class="stake">${icon('gift', 14)} ${forMe ? `Si tu réussis, ${PLAYERS[c.from].name} promet : « ${c.reward} »` : `Si ${PLAYERS[c.to].name} réussit, tu as promis : « ${c.reward} »`}</p>
+        <p class="stake">${icon('gift', 14)} ${forMe ? `Si tu réussis, ${PLAYERS[c.from].name} promet : « ${esc(c.reward)} »` : `Si ${PLAYERS[c.to].name} réussit, tu as promis : « ${esc(c.reward)} »`}</p>
+        ${forMe && c.kind === 'custom' && !pr.done ? `<button class="btn small go" data-goal-done="${c.id}">${icon('check', 15, 3)} C'est fait !</button>` : ''}
         ${!forMe && pr.done ? `<button class="btn small go" data-cheer-goal="${c.id}">${icon('heart', 15)} Féliciter</button>` : ''}
       </div>`;
     }).join('') : `<p class="empty">Propose un petit objectif à ${THEM().name}, avec une récompense de ta part 💛</p>`}</div>
@@ -543,6 +545,15 @@ function Duo() {
     const b = e.target.closest('button');
     if (!b) return;
     if ('new' in b.dataset) return newChallengeSheet();
+    if (b.dataset.goalDone) {
+      const c = s.challenges.find((x) => x.id === b.dataset.goalDone);
+      if (!c || !confirm(`Tu as bien relevé « ${c.text} » ?`)) return;
+      store.markGoalDone(c);
+      integ.pushSync().catch(() => {});
+      haptic([20, 40, 20]); confetti();
+      toast(`Bravo ! ${PLAYERS[c.from].name} va être prévenu${c.from === 'justine' ? 'e' : ''} 🎁`);
+      return setTimeout(() => rerender(), 650);
+    }
     if (b.dataset.mission) {
       store.claimMission(MISSIONS.find((m) => m.id === b.dataset.mission));
       haptic([20, 40, 20]); flyXP(b, MISSIONS.find((m) => m.id === b.dataset.mission).xp); confetti();
@@ -572,21 +583,50 @@ function runRow(r) {
 }
 
 function newChallengeSheet() {
-  let pick = 0, reward = 0;
+  let pick = 0, reward = 0, days = 7;
   const she = S().me === 'isaac';
+  const CUSTOM = CHALLENGE_IDEAS.length, OWN = REWARDS.length;
   sheet(`
     <div class="new-chal">
       <h2>Un coup de pouce pour ${THEM().name}</h2>
-      <div class="opts">${CHALLENGE_IDEAS.map((c, i) => `<button data-i="${i}" class="${i ? '' : 'on'}">${c.text}<small>${c.days} jours</small></button>`).join('')}</div>
+      <div class="opts">${CHALLENGE_IDEAS.map((c, i) => `<button data-i="${i}" class="${i ? '' : 'on'}">${c.text}<small>${c.days} jours</small></button>`).join('')}
+        <button data-i="${CUSTOM}" class="own">${icon('plus', 16)} J'écris le mien</button></div>
+      <div class="own-box" data-own-goal hidden>
+        <textarea maxlength="90" rows="2" placeholder="Ex. : 20 minutes d'étirements, trois soirs"></textarea>
+        <div class="days"><span>Pour le faire&nbsp;:</span>${[3, 7, 14].map((d) => `<button data-d="${d}" class="${d === 7 ? 'on' : ''}">${d} jours</button>`).join('')}</div>
+        <small>${she ? 'Elle' : 'Il'} le cochera ${she ? 'elle' : 'lui'}-même quand ce sera fait.</small>
+      </div>
       <h3 class="sec-t">Ta récompense si ${she ? 'elle' : 'il'} réussit</h3>
-      <div class="stakes">${REWARDS.map((t, i) => `<button data-s="${i}" class="${i ? '' : 'on'}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      <div class="stakes">${REWARDS.map((t, i) => `<button data-s="${i}" class="${i ? '' : 'on'}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+        <button data-s="${OWN}" class="own">${icon('plus', 16)} Autre chose…</button></div>
+      <div class="own-box" data-own-reward hidden>
+        <input maxlength="70" placeholder="Ex. : je t'emmène manger une glace">
+      </div>
       <button class="btn go" data-send>${icon('send', 18)} Envoyer à ${THEM().name}</button>
     </div>`, {
     onMount: (w, close) => {
-      w.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { pick = +b.dataset.i; w.querySelectorAll('[data-i]').forEach((x) => x.classList.toggle('on', x === b)); }));
-      w.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { reward = +b.dataset.s; w.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b)); }));
-      w.querySelector('[data-send]').onclick = () => {
-        store.sendChallenge(CHALLENGE_IDEAS[pick], REWARDS[reward]);
+      const goalBox = w.querySelector('[data-own-goal]'), rewBox = w.querySelector('[data-own-reward]');
+      const goalIn = goalBox.querySelector('textarea'), rewIn = rewBox.querySelector('input');
+      const send = w.querySelector('[data-send]');
+      const valid = () => (pick !== CUSTOM || goalIn.value.trim().length >= 3) && (reward !== OWN || rewIn.value.trim().length >= 2);
+      const refresh = () => (send.disabled = !valid());
+      w.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => {
+        pick = +b.dataset.i; w.querySelectorAll('[data-i]').forEach((x) => x.classList.toggle('on', x === b));
+        goalBox.hidden = pick !== CUSTOM; if (pick === CUSTOM) goalIn.focus();
+        refresh();
+      }));
+      w.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => {
+        reward = +b.dataset.s; w.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b));
+        rewBox.hidden = reward !== OWN; if (reward === OWN) rewIn.focus();
+        refresh();
+      }));
+      w.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { days = +b.dataset.d; w.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); }));
+      goalIn.oninput = rewIn.oninput = refresh;
+      send.onclick = () => {
+        if (!valid()) return;
+        const idea = pick === CUSTOM ? { text: goalIn.value.trim().replace(/\s+/g, ' '), kind: 'custom', goal: 1, days } : CHALLENGE_IDEAS[pick];
+        const rew = reward === OWN ? rewIn.value.trim().replace(/\s+/g, ' ') : REWARDS[reward];
+        store.sendChallenge(idea, rew);
         integ.pushSync().catch(() => {});
         haptic([20, 40, 20]); close();
         toast(`Envoyé à ${THEM().name} 💛`);

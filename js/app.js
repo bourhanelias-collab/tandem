@@ -361,13 +361,14 @@ function MapView() {
         statusOf: routeStatus,
         colors: { me: ME().color, them: THEM().color },
         onSelect: (id) => id && routeSheet(id, () => map.overview()),
+        onReady: () => el.querySelector('.map-loading')?.classList.add('gone'),
       });
+      if (location.search.includes('debug')) window.__tmap = map;
     } catch (e) {
       el.querySelector('.map-loading span').textContent = 'La carte 3D ne peut pas se charger sur cet appareil.';
       console.error(e);
       return;
     }
-    el.querySelector('.map-loading').classList.add('gone');
   });
   el.querySelector('.map-reset').onclick = () => map?.overview();
   const loc = el.querySelector('.map-locate');

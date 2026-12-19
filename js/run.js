@@ -147,6 +147,7 @@ export function openRun(routeId = null, onDone) {
         <h2>${validated ? 'Parcours conquis !' : 'Bien joué !'}</h2>
         <div class="done-km">${run.km.toFixed(2)}<small>km</small></div>
         <div class="done-row"><div><b>${fmtDur(run.sec)}</b><span>Durée</span></div><div><b>${fmtPace(run.sec / run.km)}</b><span>Allure</span></div><div><b class="lime">+${gained}</b><span>XP</span></div></div>
+        <p class="team-gift">💛 +${Math.round(gained * 0.3)} XP pour ${s.me === 'isaac' ? 'Justine' : 'Isaac'} aussi</p>
         ${route && !validated ? `<p class="muted">Il manquait un peu de distance pour valider « ${route.name} » (90 % requis).</p>` : ''}
         ${newBadges.map((b) => `<div class="new-badge" style="--c:${b.color}">${icon('star', 18)} Nouveau badge : <b>${b.name}</b></div>`).join('')}
         <button class="btn strava" data-act="strava" ${store.get().connections.strava ? '' : 'disabled'}>${store.get().connections.strava ? 'Envoyer sur Strava' : 'Strava non connecté'}</button>

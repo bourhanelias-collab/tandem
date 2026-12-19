@@ -42,6 +42,12 @@ function start() {
 // Affiche les nouveaux encouragements reçus de l'autre
 function notifyCheers() {
   const s = S();
+  if (s.sync.lastBonus > 0) {
+    const n = s.sync.lastBonus;
+    store.update((st) => (st.sync.lastBonus = 0));
+    // affiché après un éventuel encouragement, pour ne pas se chevaucher
+    setTimeout(() => { toast(`💛 +${n} XP grâce à ${THEM().name}`, 3600); haptic([20, 60, 20]); }, 4600);
+  }
   const fresh = s.feed.filter((f) => f.who !== s.me && (f.kind === 'cheer' || f.kind === 'invite' || f.kind === 'goal') && f.t > (s.sync.cheerSeen || 0));
   if (!fresh.length) return;
   const f = fresh[0];
@@ -80,7 +86,7 @@ function welcomeSheet() {
     <div class="welcome">
       ${blob({ color: ME().blob, mood: 'wow', size: 110 })}
       <h2>Salut ${ME().name} !</h2>
-      <p>Ici, chaque pas, chaque nuit de sommeil et chaque footing te font gagner de l'XP. Ici on ne se compare qu'à soi-même : ${THEM().name} et toi formez une équipe. Découvrez les parcours de Bruxelles, encouragez-vous, et bouclez la saison ensemble avant le grand départ pour Paris.</p>
+      <p>Chaque pas, chaque nuit de sommeil et chaque footing te font gagner de l'XP… et en font gagner à ${THEM().name} aussi. Découvrez les parcours de Bruxelles ensemble et bouclez la saison avant le grand départ pour Paris.</p>
       <ol class="steps">
         <li><b>1</b> Lie ton téléphone à celui de ${THEM().name} (onglet Profil)</li>
         <li><b>2</b> Connecte Strava pour y envoyer tes courses</li>
@@ -248,7 +254,7 @@ function Home() {
   return el;
 }
 
-// Ta progression : uniquement par rapport à toi-même, toujours formulée positivement
+// Bilan de la semaine, formulé positivement
 function progressCard({ now, before }) {
   const line = (label, a, b, fmt, unit = '') => {
     const diff = a - b;
@@ -259,7 +265,7 @@ function progressCard({ now, before }) {
   const better = [now.km > before.km, now.steps > before.steps, now.sleepAvg > before.sleepAvg].filter(Boolean).length;
   const msg = better >= 2 ? 'Tu progresses par rapport à la semaine dernière 🔥' : better === 1 ? 'Ça avance, un pas après l\'autre.' : 'Semaine plus calme — le repos fait aussi partie de l\'entraînement.';
   return `<div class="progress-card">
-    <div class="pg-h"><span class="chip">Toi vs toi</span><small>même période, semaine dernière</small></div>
+    <div class="pg-h"><span class="chip">Ta semaine</span><small>par rapport à la semaine dernière</small></div>
     <p class="pg-msg">${msg}</p>
     ${line('Course', now.km, before.km, (v) => v.toFixed(1), ' km')}
     ${line('Pas', now.steps, before.steps, (v) => fmtNum(v))}
@@ -267,7 +273,7 @@ function progressCard({ now, before }) {
   </div>`;
 }
 
-// Texte d'une entrée du fil, sans chiffres de performance
+// Texte d'une entrée du fil
 function feedText(f, s) {
   const mine = f.who === s.me;
   const r = f.route && ROUTES.find((x) => x.id === f.route);
@@ -475,6 +481,7 @@ function Duo() {
       <div class="tb-big"><span data-count="${done}">0</span><small>/${MISSIONS.length}</small></div>
       <p class="tb-sub">missions duo réussies cette semaine</p>
       <div class="tb-row"><div><b>${routesTogether}</b><span>parcours conquis à deux</span></div><div><b>${store.missionProgress(s, MISSIONS[0]).v}</b><span>footings ensemble</span></div></div>
+      <div class="tb-gift">${icon('gift', 16)} +${fmtNum(p.bonusXp || 0)} XP reçus grâce à ${THEM().name}</div>
     </div>
 
     <h3 class="sec-t">Missions duo <span>se gagnent à deux</span></h3>
@@ -510,7 +517,6 @@ function Duo() {
       <div class="fi"><span class="fi-dot" style="background:${PLAYERS[f.who].color}">${PLAYERS[f.who].name[0]}</span>
       <p><b>${f.who === s.me ? 'Tu' : PLAYERS[f.who].name}</b> ${feedText(f, s)}</p>
       ${f.who !== s.me && f.kind === 'run' ? `<button class="fi-clap" data-clap aria-label="Bravo">👏</button>` : `<time>${ago(f.t)}</time>`}</div>`).join('') || '<p class="empty">Rien pour l\'instant.</p>'}</div>
-    <p class="privacy">${icon('lock', 14)} Ici, pas de classement : vous voyez ce que l'autre accomplit, jamais ses temps ni ses chiffres.</p>
   </section>`);
   el.querySelectorAll('[data-count]').forEach((n) => countUp(n, +n.dataset.count, { fmt: (v) => Math.round(v) }));
   el.onclick = (e) => {
@@ -551,7 +557,6 @@ function newChallengeSheet() {
   sheet(`
     <div class="new-chal">
       <h2>Un coup de pouce pour ${THEM().name}</h2>
-      <p class="muted small">Un petit objectif bienveillant, adapté à ${she ? 'elle' : 'lui'} — pas une compétition.</p>
       <div class="opts">${CHALLENGE_IDEAS.map((c, i) => `<button data-i="${i}" class="${i ? '' : 'on'}">${c.text}<small>${c.days} jours</small></button>`).join('')}</div>
       <h3 class="sec-t">Ta récompense si ${she ? 'elle' : 'il'} réussit</h3>
       <div class="stakes">${REWARDS.map((t, i) => `<button data-s="${i}" class="${i ? '' : 'on'}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
@@ -670,7 +675,7 @@ function duoSheet() {
   const s = S();
   sheet(`<div class="help">
     <h2>Lier vos deux téléphones</h2>
-    <p>Choisissez ensemble un code secret (le même sur les deux téléphones). Vos missions duo, encouragements et parcours conquis seront partagés — jamais vos temps ni vos chiffres détaillés.</p>
+    <p>Choisissez ensemble un code secret (le même sur les deux téléphones). Vos missions duo, encouragements et parcours seront partagés.</p>
     <input class="field" placeholder="ex. bruxelles-paris-2027" value="${s.sync.duoCode}" maxlength="40" autocapitalize="off" />
     <button class="btn go" data-save>Enregistrer</button></div>`, {
     onMount: (w, close) => w.querySelector('[data-save]').onclick = async () => {

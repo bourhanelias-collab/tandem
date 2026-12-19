@@ -216,7 +216,7 @@ export async function pushSync() {
   const s = store.get();
   if (!configured.sync() || !s.sync.duoCode || !s.me || s.demo) return;
   const p = s.players[s.me];
-  const payload = { days: p.days, runs: p.runs.map(({ path, ...r }) => r), xp: p.xp, badges: p.badges, skin: p.skin, claimed: p.claimed };
+  const payload = { days: p.days, runs: p.runs.map(({ path, ...r }) => r), xp: p.xp, bonusXp: p.bonusXp || 0, badges: p.badges, skin: p.skin, claimed: p.claimed };
   await sb('rpc/tandem_push', {
     method: 'POST',
     body: JSON.stringify({ p_duo: s.sync.duoCode, p_player: s.me, p_data: payload, p_challenges: s.challenges.filter((c) => c.from === s.me), p_feed: s.feed.filter((f) => f.who === s.me).slice(0, 20) }),
@@ -233,6 +233,7 @@ export async function pullSync() {
   store.update((st) => {
     if (st.demo) return;
     const o = other(st.me);
+    st.sync.lastBonus = store.applyTeamBonus(st, row.data);
     Object.assign(st.players[o], row.data);
     // défis : ceux lancés par l'autre viennent de son téléphone, en gardant nos statuts locaux
     const mine = st.challenges.filter((c) => c.from === st.me);

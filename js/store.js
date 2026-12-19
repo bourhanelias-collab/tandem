@@ -25,6 +25,7 @@ const blankPlayer = () => ({
   skin: 'base',
   skins: { base: true },
   cheersSent: 0,
+  bonusXp: 0,        // XP reçus grâce à l'autre
 });
 
 const fresh = () => ({
@@ -194,7 +195,24 @@ function checkBadges(s, who) {
   return got;
 }
 
-// ─── Bilan de la semaine (pour se comparer à SOI-MÊME) ─────
+// ─── Bonus d'équipe ────────────────────────────────────────
+// Chaque XP gagné par l'un rapporte 30 % à l'autre. On ne compte que les
+// XP « gagnés soi-même » (hors bonus) pour éviter l'effet boule de neige.
+export const TEAM_SHARE = 0.3;
+export const earnedXp = (p) => (p.xp || 0) - (p.bonusXp || 0);
+export function applyTeamBonus(st, partnerData) {
+  const earned = (partnerData.xp || 0) - (partnerData.bonusXp || 0);
+  const seen = st.sync.partnerEarnedSeen;
+  st.sync.partnerEarnedSeen = earned;
+  if (seen == null || earned <= seen) return 0;
+  const bonus = Math.round((earned - seen) * TEAM_SHARE);
+  const p = st.players[st.me];
+  p.xp += bonus;
+  p.bonusXp = (p.bonusXp || 0) + bonus;
+  return bonus;
+}
+
+// ─── Bilan de la semaine ───────────────────────────────────
 const mondayOf = (ref) => addDays(ref, -((new Date(ref + 'T12:00:00').getDay() + 6) % 7));
 export function weekScore(p, ref = today()) {
   const monday = mondayOf(ref);
@@ -330,6 +348,8 @@ function seedDemo(s) {
     p.runs.sort((a, b) => b.start - a.start);
     p.xp = p.runs.reduce((a, r) => a + Math.round(r.km * 25) + (r.routeId ? ROUTES.find((x) => x.id === r.routeId).xp : 0), 0);
     p.xp += who === 'isaac' ? 120 : 190;
+    p.bonusXp = who === 'isaac' ? 64 : 58;
+    p.xp += p.bonusXp;
   }
   s.challenges = [
     { id: 'cdemo', from: 'justine', to: 'isaac', text: 'Au lit avant 23 h 30 trois soirs', kind: 'bed', goal: 3, reward: 'je prépare le brunch', created: addDays(t, -2), due: addDays(t, 3) },
@@ -364,8 +384,8 @@ export function clearDemo() {
       const p = s.players[who];
       p.days = {};
       p.runs = p.runs.filter((r) => r.source !== 'demo');
-      p.xp = 0; p.badges = {}; p.claimed = {};
+      p.xp = 0; p.bonusXp = 0; p.cheersSent = 0; p.badges = {}; p.claimed = {};
     }
-    s.challenges = []; s.feed = [];
+    s.challenges = []; s.feed = []; s.sync.partnerEarnedSeen = null;
   });
 }

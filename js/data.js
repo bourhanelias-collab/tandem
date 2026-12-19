@@ -185,8 +185,7 @@ export const SKINS = {
 };
 
 // ─── Esprit d'équipe ────────────────────────────────────────
-// Pas de classement entre eux : chacun se compare à lui-même,
-// et tout ce qui est « à deux » se gagne ensemble.
+// Tout ce qui est « à deux » se gagne ensemble.
 
 // Missions duo de la semaine (progression commune, XP pour les deux)
 export const MISSIONS = [
@@ -196,7 +195,7 @@ export const MISSIONS = [
   { id: 'steps',    text: '120 000 pas à deux',                     kind: 'stepsSum',  goal: 120000, xp: 80,  icon: 'foot' },
 ];
 
-// Objectifs qu'on peut proposer à l'autre (pour l'encourager, pas pour le battre)
+// Objectifs qu'on peut proposer à l'autre
 export const CHALLENGE_IDEAS = [
   { text: 'Un footing de 5 km cette semaine',      kind: 'runKm', goal: 5,     days: 7 },
   { text: '10 000 pas sur 3 jours',                kind: 'steps', goal: 10000, days: 5 },

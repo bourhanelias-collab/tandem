@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // TANDEM — écrans et navigation
 // ─────────────────────────────────────────────────────────────
-import { PLAYERS, ROUTES, SEASON, BADGES, SKINS, CHALLENGE_IDEAS, REWARDS, MISSIONS, CHEERS, DIFF_LABEL, LEVEL_NAMES, other } from './data.js';
+import { PLAYERS, ROUTES, SEASON, BADGES, SKINS, CHALLENGE_IDEAS, REWARDS, MISSIONS, CHEERS, DIFF_LABEL, LEVEL_NAMES, other, toKm } from './data.js';
 import * as store from './store.js';
 import { icon, blob, trackEyes, $, $$, h, fmtNum, fmtPace, fmtDur, fmtSleep, ago, dayShort, haptic, toast, sheet, confetti, ring, countUp } from './ui.js';
 import { openRun } from './run.js';
@@ -322,7 +322,10 @@ function MapView() {
       <span><i style="background:#0E0E12"></i>À faire</span>
     </div>
     <div class="map-paris"><span>${icon('paris', 16)}</span>Paris — débloqué en fin de saison</div>
-    <button class="map-reset icon-btn" aria-label="Vue d'ensemble">${icon('target', 20)}</button>
+    <div class="map-fabs">
+      <button class="icon-btn map-locate" aria-label="Ma position">${icon('locate', 20)}</button>
+      <button class="icon-btn map-reset" aria-label="Vue d'ensemble">${icon('expand', 20)}</button>
+    </div>
     <div class="map-loading">${blob({ color: ME().blob, size: 80 })}<span>On construit Bruxelles…</span></div>
   </section>`);
   mapEl = el;
@@ -342,6 +345,23 @@ function MapView() {
     el.querySelector('.map-loading').classList.add('gone');
   });
   el.querySelector('.map-reset').onclick = () => map?.overview();
+  const loc = el.querySelector('.map-locate');
+  loc.onclick = () => {
+    if (!map || loc.classList.contains('busy')) return;
+    if (!navigator.geolocation) return toast('La localisation n\'est pas disponible sur ce téléphone');
+    loc.classList.add('busy');
+    navigator.geolocation.getCurrentPosition((pos) => {
+      loc.classList.remove('busy');
+      const { x, z } = toKm(pos.coords.latitude, pos.coords.longitude);
+      if (map.showMe(x, z)) { loc.classList.add('on'); haptic(10); }
+      else { toast(`Tu es à ${Math.round(Math.hypot(x, z))} km de la Grand-Place, en dehors de la carte`); map.overview(); }
+    }, (err) => {
+      loc.classList.remove('busy');
+      toast(err.code === 1
+        ? 'Autorise la localisation : Réglages › Confidentialité › Service de localisation › Safari'
+        : 'Position introuvable pour l\'instant, réessaie dans un instant');
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+  };
   return el;
 }
 
@@ -386,8 +406,8 @@ function routeSheet(id, onClose) {
         integ.pushSync().catch(() => {});
         toast(`Proposé à ${THEM().name} : on le court ensemble ? ${icon('send', 16)}`);
       });
-      w.querySelector('.sheet-bg').addEventListener('click', () => onClose?.());
     },
+    onDismiss: onClose,
   });
 }
 

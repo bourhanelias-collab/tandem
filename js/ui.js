@@ -39,6 +39,8 @@ const P = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
   paris:  '<path d="M12 2v3M8.5 22 11 9h2l2.5 13M7 22h10M9.6 15h4.8M10.5 9h3l-1.5-4z"/>',
   plus:   '<path d="M12 5v14M5 12h14"/>',
+  locate: '<path d="M20.5 3.5 3.5 10.6l7.2 2.7 2.7 7.2z" fill="currentColor" stroke-linejoin="round"/>',
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 
 export const icon = (name, size = 22, stroke = 2) =>
@@ -122,18 +124,68 @@ export function toast(html, ms = 2600) {
 }
 
 // Feuille modale (bottom sheet)
-export function sheet(html, { onMount, cls = '' } = {}) {
+export function sheet(html, { onMount, onDismiss, cls = '' } = {}) {
   const wrap = h(`<div class="sheet-wrap"><div class="sheet-bg"></div><div class="sheet ${cls}"><div class="grab"></div>${html}</div></div>`);
   document.body.appendChild(wrap);
-  const close = () => { wrap.classList.remove('in'); setTimeout(() => wrap.remove(), 380); };
-  wrap.querySelector('.sheet-bg').onclick = close;
-  wrap.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
-  // glisser vers le bas pour fermer
   const s = wrap.querySelector('.sheet');
-  let y0 = null, dy = 0;
-  s.querySelector('.grab').addEventListener('pointerdown', (e) => { y0 = e.clientY; s.style.transition = 'none'; s.setPointerCapture(e.pointerId); });
-  s.querySelector('.grab').addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); s.style.transform = `translateY(${dy}px)`; });
-  s.querySelector('.grab').addEventListener('pointerup', () => { s.style.transition = ''; s.style.transform = ''; if (dy > 90) close(); y0 = null; dy = 0; });
+  const bg = wrap.querySelector('.sheet-bg');
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    s.style.transition = ''; s.style.transform = ''; bg.style.opacity = '';
+    wrap.classList.remove('in'); setTimeout(() => { wrap.remove(); cleanup(); }, 380);
+  };
+  const dismiss = () => { if (!closed) { close(); onDismiss?.(); } };
+  bg.onclick = dismiss;
+  wrap.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
+
+  // Glisser la feuille vers le bas pour la fermer — depuis n'importe où,
+  // tant que son contenu est déjà en haut (sinon on laisse défiler).
+  let y0 = null, x0 = 0, dy = 0, dragging = false, samples = [];
+  const begin = (x, y) => { y0 = y; x0 = x; dy = 0; dragging = false; samples = [[y, performance.now()]]; };
+  const move = (x, y, ev) => {
+    if (y0 == null) return;
+    const d = y - y0;
+    if (!dragging) {
+      if (Math.abs(x - x0) > 12 && Math.abs(x - x0) > Math.abs(d)) { y0 = null; return; } // geste horizontal
+      if (d > 6 && s.scrollTop <= 0) { dragging = true; y0 = y; s.style.transition = 'none'; bg.style.transition = 'none'; }
+      else if (d < -6) { y0 = null; return; } // on fait défiler vers le haut
+      else return;
+    }
+    ev?.cancelable && ev.preventDefault();
+    dy = Math.max(0, y - y0);
+    samples.push([y, performance.now()]); if (samples.length > 5) samples.shift();
+    s.style.transform = `translate(-50%, ${dy}px)`;
+    bg.style.opacity = String(Math.max(0, 1 - dy / (s.offsetHeight || 400)));
+  };
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!dragging) return;
+    dragging = false;
+    const [a, b] = [samples[0], samples[samples.length - 1]];
+    const v = b && a && b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0; // px/ms
+    s.style.transition = ''; bg.style.transition = '';
+    if (dy > Math.min(140, s.offsetHeight * 0.3) || (v > 0.4 && dy > 30)) dismiss();
+    else { s.style.transform = ''; bg.style.opacity = ''; }
+    // un glissé ne doit pas déclencher de bouton
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+    s.addEventListener('click', stop, { capture: true, once: true });
+    setTimeout(() => s.removeEventListener('click', stop, { capture: true }), 60);
+  };
+  // Tactile (iPhone / Android)
+  s.addEventListener('touchstart', (e) => e.touches.length === 1 ? begin(e.touches[0].clientX, e.touches[0].clientY) : (y0 = null), { passive: true });
+  s.addEventListener('touchmove', (e) => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  s.addEventListener('touchend', end);
+  s.addEventListener('touchcancel', end);
+  // Souris (ordinateur)
+  s.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') begin(e.clientX, e.clientY); });
+  const pm = (e) => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY, e); };
+  const pu = (e) => { if (e.pointerType === 'mouse') end(); };
+  window.addEventListener('pointermove', pm);
+  window.addEventListener('pointerup', pu);
+  const cleanup = () => { window.removeEventListener('pointermove', pm); window.removeEventListener('pointerup', pu); };
+
   requestAnimationFrame(() => wrap.classList.add('in'));
   onMount?.(wrap, close);
   return close;

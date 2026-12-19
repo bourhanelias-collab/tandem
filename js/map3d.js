@@ -375,10 +375,25 @@ export function createMap(container, { statusOf, onSelect, colors }) {
     const showPlaces = cam.zoom > 0.75;
     places.forEach((p) => { project(p.v, p.el); p.el.classList.toggle('on', showPlaces); });
     pinLayer.classList.toggle('compact', cam.zoom < 1.3);
+    if (meOn) project(meV, meEl);
   }
   raf = requestAnimationFrame(loop);
 
+  // Point « moi » (position GPS)
+  const meEl = document.createElement('div');
+  meEl.className = 'map-me'; meEl.style.visibility = 'hidden';
+  pinLayer.appendChild(meEl);
+  const meV = new THREE.Vector3(); let meOn = false;
+
   return {
+    // x/z en km depuis la Grand-Place ; renvoie false si hors de la carte
+    showMe(x, z, fly = true) {
+      const inside = x > bounds.x0 && x < bounds.x1 && z > bounds.z0 && z < bounds.z1;
+      if (!inside) { meOn = false; meEl.style.visibility = 'hidden'; return false; }
+      meV.set(x * K, 0.6, z * K); meOn = true;
+      if (fly) { select(null, true); flyTo(new THREE.Vector3(x * K, 0, z * K), Math.max(cam.zoom, 2.4)); }
+      return true;
+    },
     select: (id) => select(id, true),
     refresh: applyStatuses,
     overview: () => { select(null, true); flyTo(new THREE.Vector3(9, 0, 14), 0.95); },

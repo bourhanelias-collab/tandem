@@ -35,7 +35,14 @@ export function openRun(routeId = null, onDone) {
     <div class="run-ctrl">
       <button class="run-btn sec" data-act="stop" hidden>${icon('stop', 26)}</button>
       <button class="run-btn main" data-act="toggle">${icon('play', 34)}</button>
-      <button class="run-btn sec" data-act="lock" hidden>${icon('lock', 24)}</button>
+      <button class="run-btn sec" data-act="lock" hidden aria-label="Verrouiller l'écran">${icon('lock', 24)}</button>
+    </div>
+    <div class="run-lock" hidden>
+      <button class="unlock" aria-label="Maintenir pour déverrouiller">
+        <svg class="hold-ring" viewBox="0 0 80 80"><circle cx="40" cy="40" r="36"/></svg>
+        ${icon('lock', 26)}
+      </button>
+      <span>Maintiens pour déverrouiller</span>
     </div>
   </div>`);
   document.body.appendChild(el);
@@ -141,6 +148,7 @@ export function openRun(routeId = null, onDone) {
     const saved = store.me().runs[0];
     confetti(); haptic([40, 80, 40]);
     const validated = route && saved.routeId === route.id;
+    el.classList.remove('locked');
     el.innerHTML = `
       <div class="run-done">
         ${blob({ color: P.blob, mood: 'wow', size: 130 })}
@@ -168,12 +176,35 @@ export function openRun(routeId = null, onDone) {
     if (a === 'close') { if (state === 'idle' || confirm('Abandonner cette course ?')) close(); }
     if (a === 'toggle') state === 'running' ? pause() : start();
     if (a === 'stop') { if (confirm('Terminer la course ?')) finish(); }
-    if (a === 'lock') { el.classList.toggle('locked'); toast(el.classList.contains('locked') ? 'Écran verrouillé — appui long pour déverrouiller' : 'Déverrouillé'); }
+    if (a === 'lock') lock(true);
   };
-  // appui long pour déverrouiller
-  let lp;
-  el.addEventListener('pointerdown', () => { if (el.classList.contains('locked')) lp = setTimeout(() => { el.classList.remove('locked'); haptic(30); }, 900); });
-  el.addEventListener('pointerup', () => clearTimeout(lp));
+
+  // Verrouillage : un calque bloque tout l'écran ; on le retire en maintenant le bouton ~1 s.
+  const lockEl = el.querySelector('.run-lock');
+  const ub = lockEl.querySelector('.unlock');
+  function lock(on) {
+    lockEl.hidden = !on;
+    el.classList.toggle('locked', on);
+    haptic(on ? 15 : 30);
+    if (!on) toast('Déverrouillé');
+  }
+  let holdT = null;
+  const holdStart = (e) => {
+    e.preventDefault();
+    if (holdT) return;
+    ub.classList.add('holding');
+    holdT = setTimeout(() => { holdT = null; ub.classList.remove('holding'); lock(false); }, 1000);
+  };
+  const holdEnd = () => { clearTimeout(holdT); holdT = null; ub.classList.remove('holding'); };
+  ub.addEventListener('touchstart', holdStart, { passive: false });
+  ub.addEventListener('touchend', holdEnd);
+  ub.addEventListener('touchcancel', holdEnd);
+  ub.addEventListener('mousedown', holdStart);
+  ub.addEventListener('mouseup', holdEnd);
+  ub.addEventListener('mouseleave', holdEnd);
+  lockEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  lockEl.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  lockEl.addEventListener('click', (e) => e.stopPropagation());
 }
 
 function speak(text) {

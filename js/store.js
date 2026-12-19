@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // TANDEM — état, persistance, XP, quêtes, séries
 // ─────────────────────────────────────────────────────────────
-import { ROUTES, QUEST_POOL, SEASON, BADGES, MISSIONS, other } from './data.js';
+import { ROUTES, QUEST_POOL, SEASON, BADGES, MISSIONS, SKINS, other } from './data.js';
 
 const KEY = 'tandem.v1';
 const listeners = new Set();
@@ -39,11 +39,12 @@ const fresh = () => ({
   sync: { duoCode: '', last: 0, cheerSeen: Date.now() },
 });
 
-let state = load();
+let state; // initialisé en fin de module (après toutes les déclarations)
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.players && s.demo && s.demoV !== DEMO_V) { const f = fresh(); f.me = s.me; seedDemo(f); return f; }
     if (s && s.players) return s;
   } catch {}
   const s = fresh();
@@ -171,6 +172,7 @@ export function addRun(who, run) {
     }
     p.xp += gained;
     newBadges = checkBadges(s, who);
+    grantSkins(p);
     s.feed.unshift({ t: Date.now(), who, kind: 'run', route: r.routeId || null });
     s.feed = s.feed.slice(0, 40);
   });
@@ -181,19 +183,65 @@ function checkBadges(s, who) {
   const p = s.players[who], o = s.players[other(who)];
   const got = [];
   const give = (id) => { if (!p.badges[id]) { p.badges[id] = Date.now(); got.push(BADGES.find((b) => b.id === id)); } };
+  const totalKm = p.runs.reduce((a, r) => a + r.km, 0);
+  const distinct = new Set(p.runs.filter((r) => r.routeId).map((r) => r.routeId));
+  const lvl = levelOf(p.xp).level;
+  const streak = streakOf(p);
   if (p.runs.length) give('first');
+  if (p.runs.some((r) => r.km >= 5)) give('k5');
   if (p.runs.some((r) => r.km >= 10)) give('k10');
+  if (p.runs.some((r) => r.km >= 15)) give('k15');
+  if (totalKm >= 50) give('km50');
+  if (totalKm >= 100) give('km100');
+  if (totalKm >= 250) give('km250');
   if (p.runs.some((r) => new Date(r.start).getHours() < 7)) give('early');
+  if (Object.values(p.days).some((d) => (d.steps || 0) >= 15000)) give('steps15');
+  if (Object.values(p.days).some((d) => (d.stages?.deep || 0) >= 90)) give('deep');
   if (routeDone(p, 'atomium')) give('atomium');
   if (routeDone(p, 'soignes')) give('boss');
-  if (new Set(p.runs.filter((r) => r.routeId).map((r) => r.routeId)).size >= 5) give('conquer');
+  if (routeDone(p, 'grandtour')) give('grandtour');
+  if (distinct.size >= 5) give('conquer');
+  if (distinct.size >= 10) give('explorer');
+  if (ROUTES.every((r) => distinct.has(r.id))) give('allroutes');
   if (p.runs.some((r) => r.routeId && o.runs.some((x) => x.routeId === r.routeId && x.date === r.date))) give('duo');
-  if (streakOf(p) >= 7) give('streak7');
+  if (streak >= 7) give('streak7');
+  if (streak >= 21) give('streak21');
+  if (lvl >= 5) give('lvl5');
+  if (lvl >= 10) give('lvl10');
   if ((p.cheersSent || 0) >= 10) give('cheer');
+  if (s.challenges.filter((c) => c.to === who && challengeProgress(s, c).done).length >= 3) give('goals3');
+  if (MISSIONS.every((m) => missionProgress(s, m).done)) give('team');
   let nights = 0;
   for (let i = 0; i < 7; i++) if ((p.days[addDays(today(), -i)]?.sleepMin || 0) >= 450) nights++;
   if (nights >= 7) give('sleep7');
   return got;
+}
+
+// Looks débloqués par le niveau ou les badges
+function grantSkins(p) {
+  const lvl = levelOf(p.xp).level, got = [];
+  Object.entries(SKINS).forEach(([k, v]) => {
+    if (p.skins[k]) return;
+    const u = v.unlock || {};
+    if ((!u.chest && !u.level && !u.badge) || (u.level && lvl >= u.level) || (u.badge && p.badges[u.badge])) { p.skins[k] = true; got.push(k); }
+  });
+  return got;
+}
+
+// À appeler à l'ouverture et après chaque synchro : badges, looks, passage de niveau
+export function refreshProgress() {
+  let out = { badges: [], skins: [], levelUp: null };
+  if (!state.me) return out;
+  update((s) => {
+    const p = s.players[s.me];
+    out.badges = checkBadges(s, s.me);
+    out.skins = grantSkins(p);
+    const lvl = levelOf(p.xp).level;
+    const seen = s.sync.levelSeen ?? lvl;
+    if (lvl > seen) out.levelUp = { from: seen, to: lvl, routes: ROUTES.filter((r) => r.level > seen && r.level <= lvl) };
+    s.sync.levelSeen = lvl;
+  });
+  return out;
 }
 
 // ─── Bonus d'équipe ────────────────────────────────────────
@@ -330,6 +378,7 @@ export function challengeProgress(s, c) {
 // ─── Données de démonstration ───────────────────────────────
 // Remplacées par les vraies données dès la connexion Fitbit / Strava.
 function seedDemo(s) {
+  s.demoV = DEMO_V;
   const rnd = mulberry(7);
   const t = today();
   for (const who of ['isaac', 'justine']) {
@@ -344,6 +393,15 @@ function seedDemo(s) {
         rhr: Math.round(who === 'isaac' ? 54 + rnd() * 7 : 56 + rnd() * 7),
         bedtime: Math.round(22.5 * 60 + rnd() * 120),
       };
+      const dd = p.days[date];
+      dd.wake = (dd.bedtime + dd.sleepMin + 25) % 1440;
+      dd.awakeMin = Math.round(15 + rnd() * 30);
+      dd.fallAsleep = Math.round(5 + rnd() * 15);
+      const deep = Math.round(dd.sleepMin * (0.13 + rnd() * 0.08)), rem = Math.round(dd.sleepMin * (0.18 + rnd() * 0.06));
+      dd.stages = { deep, rem, light: dd.sleepMin - deep - rem, awake: dd.awakeMin };
+      const curve = [0, 0, 0, 0, 0, 0, 0.2, 0.9, 1.4, 0.8, 0.6, 0.7, 1.2, 0.9, 0.6, 0.6, 0.8, 1.3, 1.6, 1.1, 0.7, 0.4, 0.2, 0.05];
+      const tot = curve.reduce((a, b) => a + b, 0);
+      dd.stepsH = curve.map((c, hh) => (i === 0 && hh > new Date().getHours()) ? 0 : Math.round((dd.steps * c / tot) * (0.7 + rnd() * 0.6)));
     }
   }
   const run = (who, daysAgo, km, pace, routeId, h = 18) => {
@@ -379,8 +437,12 @@ function seedDemo(s) {
     { t: Date.now() - 2 * 864e5, who: 'justine', kind: 'goal', text: 'Au lit avant 23 h 30 trois soirs' },
   ];
 
-  s.players.isaac.badges = { first: 1, duo: 1 };
-  s.players.justine.badges = { first: 1, duo: 1 };
+  for (const who of ['isaac', 'justine']) {
+    const p = s.players[who];
+    checkBadges(s, who);
+    p.skins.lime = true; p.skins.violet = true;
+    grantSkins(p);
+  }
 }
 
 function mulberry(a) {
@@ -401,8 +463,11 @@ export function clearDemo() {
       const p = s.players[who];
       p.days = {};
       p.runs = p.runs.filter((r) => r.source !== 'demo');
-      p.xp = 0; p.bonusXp = 0; p.cheersSent = 0; p.badges = {}; p.claimed = {};
+      p.xp = 0; p.bonusXp = 0; p.cheersSent = 0; p.badges = {}; p.claimed = {}; p.skins = { base: true }; p.skin = 'base'; p.goalsDone = {};
     }
-    s.challenges = []; s.feed = []; s.sync.partnerEarnedSeen = null;
+    s.challenges = []; s.feed = []; s.sync.partnerEarnedSeen = null; delete s.sync.levelSeen;
   });
 }
+
+const DEMO_V = 2;
+state = load();

@@ -39,6 +39,7 @@ const P = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
   paris:  '<path d="M12 2v3M8.5 22 11 9h2l2.5 13M7 22h10M9.6 15h4.8M10.5 9h3l-1.5-4z"/>',
   plus:   '<path d="M12 5v14M5 12h14"/>',
+  sun:    '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   locate: '<path d="M20.5 3.5 3.5 10.6l7.2 2.7 2.7 7.2z" fill="currentColor" stroke-linejoin="round"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
@@ -48,15 +49,18 @@ export const icon = (name, size = 22, stroke = 2) =>
 
 // ─── Mascotte « Bloop » : une goutte avec de gros yeux ───────
 // mood : happy | sleepy | fire | sad | wow
-export function blob({ color = '#4B5BFF', mood = 'happy', size = 120, cls = '' } = {}) {
+export function blob({ color = '#4B5BFF', skin = null, mood = 'happy', size = 120, cls = '' } = {}) {
   const id = 'g' + Math.random().toString(36).slice(2, 8);
+  const sk = skin || {};
+  const fx = sk.fx || '', acc = sk.acc || '';
+  const BODY = 'M54 6c22 0 40 16 42 40 2 22-4 46-42 46S10 70 12 46C14 22 32 6 54 6z';
   const eyeY = mood === 'sleepy' ? 50 : 46;
   const lid = mood === 'sleepy'
     ? `<path d="M28 46h20M60 46h20" stroke="#0E0E12" stroke-width="4" stroke-linecap="round"/>`
     : '';
   const eyes = mood === 'sleepy' ? '' : `
-    <g class="eye"><ellipse cx="38" cy="${eyeY}" rx="12" ry="${mood === 'wow' ? 14 : 13}" fill="#fff"/><circle class="pupil" cx="40" cy="${eyeY + 2}" r="6.5" fill="#0E0E12"/><circle cx="42.5" cy="${eyeY - 1}" r="2" fill="#fff"/></g>
-    <g class="eye"><ellipse cx="70" cy="${eyeY}" rx="12" ry="${mood === 'wow' ? 14 : 13}" fill="#fff"/><circle class="pupil" cx="72" cy="${eyeY + 2}" r="6.5" fill="#0E0E12"/><circle cx="74.5" cy="${eyeY - 1}" r="2" fill="#fff"/></g>`;
+    <g class="eye eye-l"><ellipse cx="38" cy="${eyeY}" rx="12" ry="${mood === 'wow' ? 14 : 13}" fill="#fff"/><circle class="pupil" cx="40" cy="${eyeY + 2}" r="6.5" fill="#0E0E12"/><circle cx="42.5" cy="${eyeY - 1}" r="2" fill="#fff"/></g>
+    <g class="eye eye-r"><ellipse cx="70" cy="${eyeY}" rx="12" ry="${mood === 'wow' ? 14 : 13}" fill="#fff"/><circle class="pupil" cx="72" cy="${eyeY + 2}" r="6.5" fill="#0E0E12"/><circle cx="74.5" cy="${eyeY - 1}" r="2" fill="#fff"/></g>`;
   const mouth = {
     happy: '<path d="M46 66q8 7 16 0" stroke="#0E0E12" stroke-width="3.5" fill="none" stroke-linecap="round"/>',
     sleepy: '<ellipse cx="54" cy="66" rx="4" ry="3" fill="#0E0E12"/>',
@@ -65,16 +69,65 @@ export function blob({ color = '#4B5BFF', mood = 'happy', size = 120, cls = '' }
     wow: '<ellipse cx="54" cy="68" rx="5" ry="6" fill="#0E0E12"/>',
   }[mood];
   const extra = mood === 'sleepy' ? '<text x="84" y="22" font-size="14" font-weight="800" fill="#0E0E12" opacity=".7">z</text><text x="94" y="12" font-size="10" font-weight="800" fill="#0E0E12" opacity=".5">z</text>' : '';
-  return `<svg class="blob ${cls}" width="${size}" height="${size}" viewBox="0 0 108 100" aria-hidden="true">
-    <defs><radialGradient id="${id}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>
-    <path class="blob-body" d="M54 6c22 0 40 16 42 40 2 22-4 46-42 46S10 70 12 46C14 22 32 6 54 6z" fill="${color}"/>
-    <path d="M54 6c22 0 40 16 42 40 2 22-4 46-42 46S10 70 12 46C14 22 32 6 54 6z" fill="url(#${id})"/>
-    <ellipse cx="30" cy="62" rx="6" ry="3.5" fill="#fff" opacity=".28"/><ellipse cx="78" cy="62" rx="6" ry="3.5" fill="#fff" opacity=".28"/>
-    ${eyes}${lid}${mouth}${extra}
+  const fill = sk.grad ? `url(#${id}l)` : (sk.color || color);
+  const defs = [
+    `<radialGradient id="${id}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></radialGradient>`,
+    sk.grad ? `<linearGradient id="${id}l" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${sk.grad[0]}"/><stop offset="1" stop-color="${sk.grad[1]}"/></linearGradient>` : '',
+    `<clipPath id="${id}c"><path d="${BODY}"/></clipPath>`,
+    fx === 'waffle' ? `<pattern id="${id}w" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="11" height="11" fill="none"/><path d="M0 0h11M0 0v11" stroke="#B9782A" stroke-width="3" opacity=".55"/></pattern>` : '',
+  ].join('');
+  const inside = [
+    fx === 'waffle' ? `<rect x="0" y="0" width="108" height="100" fill="url(#${id}w)"/>` : '',
+    fx === 'stars' ? [[30, 22, 1.6], [76, 20, 1.2], [88, 52, 1.5], [22, 60, 1.1], [62, 84, 1.4], [44, 14, 1], [84, 78, 1]].map(([x, y, r], i) => `<circle class="twinkle" style="animation-delay:${i * 0.37}s" cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`).join('') : '',
+    fx === 'shine' || fx === 'holo' ? `<rect class="shine" x="-40" y="-10" width="22" height="130" fill="#fff" opacity=".55" transform="skewX(-20)"/>` : '',
+  ].join('');
+  const behind = fx === 'aura' ? `<ellipse class="aura" cx="54" cy="52" rx="50" ry="48" fill="${sk.color || color}" opacity=".35"/>` : '';
+  const accs = {
+    band: `<path d="M15 33 Q54 15 93 33 L93 41 Q54 23 15 41Z" fill="#fff"/><path d="M15 37 Q54 19 93 37" stroke="#FF2D55" stroke-width="2.5" fill="none"/><path d="M93 35 l11 -6 l-2 9 z M93 39 l12 4 l-6 5 z" fill="#fff"/>`,
+    crown: `<g class="crown"><path d="M33 14 L37 -6 L46 6 L54 -10 L62 6 L71 -6 L75 14 Z" fill="#FFD34D" stroke="#E0A200" stroke-width="2" stroke-linejoin="round"/><circle cx="54" cy="-10" r="3" fill="#FF2D87"/><circle cx="37" cy="-6" r="2.4" fill="#2D7BFF"/><circle cx="71" cy="-6" r="2.4" fill="#3EF2A8"/></g>`,
+    leaves: `<g class="leaves"><ellipse cx="40" cy="6" rx="9" ry="4.5" fill="#3DBE5C" transform="rotate(-35 40 6)"/><ellipse cx="54" cy="0" rx="9" ry="4.5" fill="#56D86F" transform="rotate(-90 54 0)"/><ellipse cx="68" cy="6" rx="9" ry="4.5" fill="#3DBE5C" transform="rotate(35 68 6)"/></g>`,
+    sparkle: [[6, 18, 7], [100, 26, 6], [96, 80, 5], [4, 74, 5]].map(([x, y, r], i) => `<path class="spark" style="animation-delay:${i * 0.5}s;transform-origin:${x}px ${y}px" d="M${x} ${y - r}L${x + r * 0.28} ${y - r * 0.28}L${x + r} ${y}L${x + r * 0.28} ${y + r * 0.28}L${x} ${y + r}L${x - r * 0.28} ${y + r * 0.28}L${x - r} ${y}L${x - r * 0.28} ${y - r * 0.28}Z" fill="#fff" stroke="#9FE8FF" stroke-width=".8"/>`).join(''),
+  };
+  return `<svg class="blob ${cls} ${fx ? 'fx-' + fx : ''} ${sk.rarity ? 'r-' + sk.rarity.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : ''}" width="${size}" height="${size}" viewBox="0 0 108 100" aria-hidden="true">
+    <defs>${defs}</defs>
+    ${behind}
+    <g class="blob-body">
+      <path class="body-fill" d="${BODY}" fill="${fill}"/>
+      <g clip-path="url(#${id}c)">${inside}</g>
+      <path d="${BODY}" fill="url(#${id})"/>
+    </g>
+    <ellipse class="cheek" cx="30" cy="62" rx="6" ry="3.5" fill="#fff" opacity=".28"/><ellipse class="cheek" cx="78" cy="62" rx="6" ry="3.5" fill="#fff" opacity=".28"/>
+    <g class="face">${eyes}${lid}${mouth}${extra}</g>
+    ${accs[acc] || ''}
   </svg>`;
 }
 
-// Fait suivre le doigt / la souris aux pupilles
+// Petites animations quand on touche Bloop (une différente à chaque fois)
+const POKES = ['jump', 'spin', 'squash', 'wiggle', 'flip', 'dance', 'wink', 'love', 'shake'];
+let lastPoke = '';
+export function poke(svg) {
+  if (!svg || svg.dataset.busy) return;
+  let a;
+  do a = POKES[(Math.random() * POKES.length) | 0]; while (a === lastPoke);
+  lastPoke = a;
+  svg.dataset.busy = '1';
+  svg.classList.add('poke-' + a);
+  haptic(a === 'shake' ? [10, 30, 10, 30, 10] : 15);
+  const emoji = { love: ['💛', '💖', '💛'], jump: ['✨'], spin: ['💫'], dance: ['🎵', '🎶'], flip: ['🤸'], wink: ['😉'], shake: ['💦'], squash: ['💥'], wiggle: ['😄'] }[a];
+  const r = svg.getBoundingClientRect();
+  emoji.forEach((e, i) => {
+    const el = document.createElement('span');
+    el.className = 'poke-fx'; el.textContent = e;
+    el.style.left = r.left + r.width * (0.3 + 0.4 * Math.random()) + 'px';
+    el.style.top = r.top + r.height * 0.2 + 'px';
+    el.style.animationDelay = i * 0.12 + 's';
+    el.style.setProperty('--dx', (Math.random() * 60 - 30).toFixed(0) + 'px');
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  });
+  setTimeout(() => { svg.classList.remove('poke-' + a); delete svg.dataset.busy; }, 1000);
+}
+
 export function trackEyes(root = document) {
   const move = (x, y) => {
     root.querySelectorAll('.blob').forEach((svg) => {

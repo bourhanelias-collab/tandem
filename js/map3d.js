@@ -89,7 +89,7 @@ export function createMap(container, { statusOf, onSelect, colors }) {
   scene.add(sun, sun.target);
 
   // Socle (plateau arrondi avec tranche, comme une maquette)
-  const bounds = { x0: -4.6, x1: 6.6, z0: -6.3, z1: 7.8 };
+  const bounds = { x0: -4.6, x1: 7.2, z0: -6.3, z1: 7.8 };
   const plate = new THREE.Shape();
   const r = 6, X0 = bounds.x0 * K, X1 = bounds.x1 * K, Z0 = bounds.z0 * K, Z1 = bounds.z1 * K;
   plate.moveTo(X0 + r, Z0); plate.lineTo(X1 - r, Z0); plate.quadraticCurveTo(X1, Z0, X1, Z0 + r);
@@ -228,15 +228,17 @@ export function createMap(container, { statusOf, onSelect, colors }) {
   const routeObjs = {};
   ROUTES.forEach((rt) => {
     const closed = rt.path.length > 2 && Math.hypot(rt.path[0][0] - rt.path.at(-1)[0], rt.path[0][1] - rt.path.at(-1)[1]) < 0.01;
-    const pts = (closed ? rt.path.slice(0, -1) : rt.path).map(([x, z]) => new THREE.Vector3(x * K, 0.55, z * K));
+    const y = 0.55 + ROUTES.indexOf(rt) * 0.012; // légère différence de hauteur : les tracés qui se croisent ne scintillent pas
+    const pts = (closed ? rt.path.slice(0, -1) : rt.path).map(([x, z]) => new THREE.Vector3(x * K, y, z * K));
     const curve = new THREE.CatmullRomCurve3(pts, closed, 'centripetal');
-    const geo = new THREE.TubeGeometry(curve, pts.length * 12, 0.22, 8, closed);
+    const segs = Math.min(1600, pts.length * 8);
+    const geo = new THREE.TubeGeometry(curve, segs, 0.22, 8, closed);
     const mat = new THREE.MeshStandardMaterial({ color: 0x0e0e12, roughness: 0.35, emissive: 0x000000 });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.userData.id = rt.id;
     // halo
-    const glow = new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 12, 0.55, 8, closed), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthWrite: false }));
+    const glow = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.55, 8, closed), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthWrite: false }));
     scene.add(glow, mesh);
     // point lumineux qui parcourt le tracé
     const runner = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -252,17 +254,18 @@ export function createMap(container, { statusOf, onSelect, colors }) {
   const pins = {};
   ROUTES.forEach((rt, i) => {
     const el = document.createElement('button');
-    el.className = 'map-pin' + (rt.boss ? ' boss' : '');
+    el.className = 'map-pin' + (rt.boss ? ' boss' : '') + (rt.legend ? ' legend' : '');
     el.dataset.id = rt.id;
-    el.innerHTML = `<span class="pin-n">${rt.boss ? '★' : i + 1}</span><span class="pin-t">${rt.name}</span>`;
+    el.innerHTML = `<span class="pin-n">${rt.legend ? '♛' : rt.boss ? '★' : i + 1}</span><span class="pin-t">${rt.name}</span><span class="pin-lv">Niv. ${rt.level}</span>`;
     el.onclick = (e) => { e.stopPropagation(); select(rt.id); };
     pinLayer.appendChild(el);
     pins[rt.id] = el;
   });
   // étiquettes de lieux
   const places = [
-    ['Grand-Place', 0, -0.25], ['Atomium', -0.77, -5.9], ['Bois de la Cambre', 1.8, 5.25], ['Forêt de Soignes', 4.3, 7.0],
-    ['Cinquantenaire', 2.9, 1.35], ['Canal', -1.75, 1.4], ['Koekelberg', -2.5, -2.75], ['Flagey', 1.45, 1.85], ['ULB', 2.07, 3.45], ['VUB', 3.05, 2.45],
+    ['Grand-Place', 0, -0.25], ['Atomium', -0.77, -5.9], ['Bois de la Cambre', 1.8, 5.45], ['Forêt de Soignes', 4.3, 7.0],
+    ['Cinquantenaire', 2.9, 1.35], ['Canal', -1.75, 1.4], ['Koekelberg', -2.5, -2.65], ['Flagey', 1.2, 2.05], ['ULB', 2.04, 3.55], ['VUB', 3.0, 2.5],
+    ['Woluwe', 6.2, 1.95], ['Rouge-Cloître', 5.6, 3.45], ['Tour & Taxis', -0.2, -2.25], ['Laeken', 0.3, -4.6],
   ].map(([t, x, z]) => {
     const el = document.createElement('div'); el.className = 'map-place'; el.textContent = t; pinLayer.appendChild(el);
     return { el, v: new THREE.Vector3(x * K, 1, z * K) };
@@ -272,9 +275,9 @@ export function createMap(container, { statusOf, onSelect, colors }) {
     ROUTES.forEach((rt) => {
       const st = statusOf(rt.id); // { state: 'locked'|'open'|'mine'|'theirs'|'both' }
       const o = routeObjs[rt.id];
-      const c = { locked: 0xb9bcb5, open: 0x0e0e12, mine: colors.me, theirs: colors.them, both: 0xc8ee2c }[st.state];
+      const c = { locked: 0x8e928b, open: 0x0e0e12, mine: colors.me, theirs: colors.them, both: 0xc8ee2c }[st.state];
       o.mesh.material.color.set(c);
-      o.mesh.material.opacity = st.state === 'locked' ? 0.7 : 1;
+      o.mesh.material.opacity = st.state === 'locked' ? 0.8 : 1;
       o.mesh.material.transparent = st.state === 'locked';
       pins[rt.id].dataset.state = st.state;
     });

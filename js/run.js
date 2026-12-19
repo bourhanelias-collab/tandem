@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // TANDEM — enregistrement d'une course au GPS du téléphone
 // ─────────────────────────────────────────────────────────────
-import { ROUTES, PLAYERS, toKm } from './data.js';
+import { ROUTES, PLAYERS, SKINS, toKm } from './data.js';
 import * as store from './store.js';
 import { icon, blob, fmtPace, fmtDur, h, haptic, confetti, toast, $ } from './ui.js';
 import { stravaUpload } from './integrations.js';
@@ -31,7 +31,7 @@ export function openRun(routeId = null, onDone) {
       <div><span class="v" data-k="pace">–'––</span><span class="u">Allure /km</span></div>
       <div><span class="v" data-k="xp">0</span><span class="u">XP</span></div>
     </div>
-    <div class="run-blob">${blob({ color: P.blob, mood: 'fire', size: 86 })}<p data-k="cheer">${s.me === 'justine' ? 'Prête' : 'Prêt'} ? On y va !</p></div>
+    <div class="run-blob">${blob({ skin: SKINS[s.players[s.me].skin], color: SKINS[s.players[s.me].skin]?.color || P.blob, mood: 'fire', size: 86 })}<p data-k="cheer">${s.me === 'justine' ? 'Prête' : 'Prêt'} ? On y va !</p></div>
     <div class="run-ctrl">
       <button class="run-btn sec" data-act="stop" hidden>${icon('stop', 26)}</button>
       <button class="run-btn main" data-act="toggle">${icon('play', 34)}</button>
@@ -151,7 +151,7 @@ export function openRun(routeId = null, onDone) {
     el.classList.remove('locked');
     el.innerHTML = `
       <div class="run-done">
-        ${blob({ color: P.blob, mood: 'wow', size: 130 })}
+        ${blob({ skin: SKINS[s.players[s.me].skin], color: SKINS[s.players[s.me].skin]?.color || P.blob, mood: 'wow', size: 130 })}
         <h2>${validated ? 'Parcours conquis !' : 'Bien joué !'}</h2>
         <div class="done-km">${run.km.toFixed(2)}<small>km</small></div>
         <div class="done-row"><div><b>${fmtDur(run.sec)}</b><span>Durée</span></div><div><b>${fmtPace(run.sec / run.km)}</b><span>Allure</span></div><div><b class="lime">+${gained}</b><span>XP</span></div></div>

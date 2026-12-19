@@ -1,6 +1,6 @@
 // TANDEM — service worker : l'app s'ouvre même hors connexion
-const CACHE = 'tandem-v1';
-const CORE = ['./', 'index.html', 'css/app.css', 'config.js', 'js/app.js', 'js/data.js', 'js/store.js', 'js/ui.js', 'js/run.js', 'js/map3d.js', 'js/integrations.js',
+const CACHE = 'tandem-v2';
+const CORE = ['./', 'index.html', 'css/app.css', 'config.js', 'js/app.js', 'js/data.js', 'js/store.js', 'js/ui.js', 'js/run.js', 'js/map3d.js', 'js/integrations.js', 'js/sheets.js',
   'vendor/three.module.min.js', 'vendor/MapControls.js', 'vendor/OrbitControls.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

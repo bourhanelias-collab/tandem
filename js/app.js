@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────────
 // TANDEM — écrans et navigation
 // ─────────────────────────────────────────────────────────────
-import { PLAYERS, ROUTES, SEASON, BADGES, SKINS, CHALLENGE_IDEAS, REWARDS, MISSIONS, CHEERS, DIFF_LABEL, LEVEL_NAMES, other, toKm } from './data.js';
+import { PLAYERS, ROUTES, SEASON, BADGES, SKINS, RARITY, CHALLENGE_IDEAS, REWARDS, MISSIONS, CHEERS, DIFF_LABEL, LEVEL_NAMES, levelName, unlockText, other, toKm } from './data.js';
 import * as store from './store.js';
-import { icon, blob, trackEyes, $, $$, h, fmtNum, fmtPace, fmtDur, fmtSleep, ago, dayShort, haptic, toast, esc, sheet, confetti, ring, countUp } from './ui.js';
+import { icon, blob, trackEyes, $, $$, h, fmtNum, fmtPace, fmtDur, fmtSleep, ago, dayShort, haptic, toast, esc, sheet, poke, confetti, ring, countUp } from './ui.js';
 import { openRun } from './run.js';
+import { initSheets, daySheet, sleepSheet, stepsSheet, heartSheet, streakSheet, levelsSheet, celebrate, skinSheet } from './sheets.js';
 import * as integ from './integrations.js';
 
 const app = $('#app');
@@ -16,9 +17,11 @@ const S = () => store.get();
 const ME = () => PLAYERS[S().me];
 const THEM = () => PLAYERS[other(S().me)];
 const skinColor = (who) => SKINS[S().players[who].skin]?.color || PLAYERS[who].blob;
+const look = (who) => { const sk = SKINS[S().players[who].skin] || SKINS.base; return { skin: sk, color: sk.color || PLAYERS[who].blob }; };
 
 // ═══ Démarrage ═══════════════════════════════════════════════
 async function boot() {
+  initSheets({ runRow, go, syncFitbit, routeSheet, rerender: () => rerender() });
   trackEyes();
   try {
     const r = await integ.handleRedirect();
@@ -34,10 +37,23 @@ function start() {
   document.documentElement.style.setProperty('--them', THEM().color);
   buildTabbar();
   go(location.hash.slice(1) || 'home');
-  const refresh = () => integ.syncNow().then((ok) => { if (!ok) return; notifyCheers(); if (current !== 'map') rerender(); });
+  setTimeout(checkProgress, 900);
+  const refresh = () => integ.syncNow().then((ok) => { if (!ok) return; notifyCheers(); checkProgress(); if (current !== 'map') rerender(); });
   refresh();
   setInterval(refresh, 60000);
 }
+
+// Nouveaux badges / looks / niveau : petite fête
+function checkProgress() {
+  const r = store.refreshProgress();
+  if (r.levelUp || r.badges.length || r.skins.length) { celebrate(r); if (current === 'map') map?.refresh(); }
+}
+
+// Toucher Bloop le fait bouger
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.hero-blob .blob, .pf-blob .blob, .tb-blobs .blob, .cheer-in .blob, .run-blob .blob');
+  if (b) { e.stopPropagation(); poke(b); }
+}, true);
 
 // Affiche les nouveaux encouragements reçus de l'autre
 function notifyCheers() {
@@ -135,7 +151,9 @@ function rerender(animate) {
   if (animate) el.classList.add('enter');
   view.appendChild(el);
   view.scrollTop = 0;
+  clearTimeout(progT); progT = setTimeout(checkProgress, 700);
 }
+let progT = 0;
 
 // ═══ ACCUEIL ═════════════════════════════════════════════════
 function Home() {
@@ -164,21 +182,21 @@ function Home() {
     ${s.demo ? `<button class="demo-banner" data-go="me">${icon('watch', 16)} Données d'exemple · Lie vos téléphones ${icon('chev', 14)}</button>` : ''}
     <header class="top">
       <div class="avatar" style="--c:${ME().color}">${ME().name[0]}</div>
-      <div class="lvl-pill"><b>Niv. ${lv.level}</b><span>${LEVEL_NAMES[Math.min(lv.level - 1, LEVEL_NAMES.length - 1)]}</span><i style="--p:${lv.pct}"></i></div>
-      <div class="streak ${streak ? 'on' : ''}">${icon('flame', 18)}<b>${streak}</b></div>
+      <button class="lvl-pill" data-levels aria-label="Voir les niveaux"><b>Niv. ${lv.level}</b><span>${levelName(lv.level)}</span>${icon('chev', 14, 2.5)}<i style="--p:${lv.pct}"></i></button>
+      <button class="streak ${streak ? 'on' : ''}" data-streak aria-label="Ta série">${icon('flame', 18)}<b>${streak}</b></button>
     </header>
 
     <div class="hero">
       <h1>${hello}<br><span class="hl">${ME().name}.</span></h1>
       <p class="hero-sub">Tu as bouclé <mark class="m1">${done}/3 quêtes</mark> aujourd'hui${streak ? ` et tu tiens une série de <mark class="m2">${streak} jour${streak > 1 ? 's' : ''}</mark>` : ''}.</p>
-      <div class="hero-blob">${blob({ color: skinColor(s.me), mood, size: 118 })}</div>
+      <div class="hero-blob">${blob({ ...look(s.me), mood, size: 118 })}</div>
     </div>
 
     <div class="week">${Array.from({ length: 7 }, (_, i) => {
       const date = store.addDays(t, i - 6);
       const n = store.questsFor(date).filter((q) => store.questProgress(p, q, date).done).length;
       const st = date === t ? 'today' : n >= 2 ? 'ok' : n ? 'meh' : 'no';
-      return `<div class="wd ${st}"><span class="wd-dot">${n >= 2 ? icon('check', 14, 3) : n}</span><span>${dayShort(date)}</span></div>`;
+      return `<button class="wd ${st}" data-day="${date}"><span class="wd-dot">${n >= 2 ? icon('check', 14, 3) : n}</span><span>${dayShort(date)}</span></button>`;
     }).join('')}</div>
 
     <h3 class="sec-t">Quêtes du jour <span>${done}/3</span></h3>
@@ -194,21 +212,21 @@ function Home() {
     }).join('')}</div>
 
     <div class="tiles">
-      <div class="tile t-sleep">
+      <button class="tile t-sleep" data-detail="sleep">
         <span class="t-k">${icon('moon', 16)} Sommeil</span>
         <b class="t-v">${fmtSleep(d.sleepMin)}</b>
         <div class="bars">${Array.from({ length: 7 }, (_, i) => { const v = p.days[store.addDays(t, i - 6)]?.sleepMin || 0; return `<i style="--h:${Math.min(1, v / 540)}"></i>`; }).join('')}</div>
-      </div>
-      <div class="tile t-steps">
+      </button>
+      <button class="tile t-steps" data-detail="steps">
         <span class="t-k">${icon('foot', 16)} Pas</span>
         <b class="t-v" data-count="${d.steps || 0}">0</b>
         <span class="t-s">hier ${fmtNum(p.days[yday]?.steps || 0)}</span>
-      </div>
-      <div class="tile t-heart">
+      </button>
+      <button class="tile t-heart" data-detail="heart">
         <span class="t-k">${icon('heart', 16)} FC repos</span>
         <b class="t-v">${d.rhr || '–'}<small>bpm</small></b>
         <span class="t-s">${d.azm || 0} min en zone active</span>
-      </div>
+      </button>
     </div>
 
     ${progressCard(cmp)}
@@ -226,7 +244,7 @@ function Home() {
     </button>
 
     <button class="team-card" data-go="duo">
-      <div class="tc-blobs">${blob({ color: skinColor(s.me), size: 58 })}${blob({ color: skinColor(other(s.me)), size: 58 })}</div>
+      <div class="tc-blobs">${blob({ ...look(s.me), size: 58 })}${blob({ ...look(other(s.me)), size: 58 })}</div>
       <div class="tc-t">
         <span>${ME().name} & ${THEM().name}</span>
         <b>${missionsDone}/${MISSIONS.length} missions duo</b>
@@ -234,13 +252,19 @@ function Home() {
         <small>${teamPr.v.toFixed(1)} / ${teamKm.goal} km à deux cette semaine</small>
       </div>
     </button>
-    ${lastCheer && Date.now() - lastCheer.t < 3 * 864e5 ? `<div class="cheer-in">${blob({ color: skinColor(other(s.me)), size: 44, mood: 'happy' })}<p><b>${THEM().name}</b> t'envoie : « ${lastCheer.text} »</p><time>${ago(lastCheer.t)}</time></div>` : ''}
+    ${lastCheer && Date.now() - lastCheer.t < 3 * 864e5 ? `<div class="cheer-in">${blob({ ...look(other(s.me)), size: 44, mood: 'happy' })}<p><b>${THEM().name}</b> t'envoie : « ${lastCheer.text} »</p><time>${ago(lastCheer.t)}</time></div>` : ''}
   </section>`);
 
   el.querySelectorAll('[data-count]').forEach((n) => countUp(n, +n.dataset.count));
   el.onclick = (e) => {
     const g = e.target.closest('[data-go]')?.dataset.go;
     if (g) return go(g);
+    if (e.target.closest('[data-levels]')) return levelsSheet();
+    if (e.target.closest('[data-streak]')) return streakSheet();
+    const day = e.target.closest('[data-day]')?.dataset.day;
+    if (day) return daySheet(day);
+    const det = e.target.closest('[data-detail]')?.dataset.detail;
+    if (det) return ({ sleep: sleepSheet, steps: stepsSheet, heart: heartSheet })[det]();
     const c = e.target.closest('[data-claim]')?.dataset.claim;
     if (c) {
       const q = quests.find((x) => x.id === c);
@@ -374,16 +398,16 @@ function routeSheet(id, onClose) {
   const md = store.routeDone(p, id), od = store.routeDone(o, id);
   const locked = st === 'locked';
   const close = sheet(`
-    <div class="route-sheet ${r.boss ? 'boss' : ''}">
+    <div class="route-sheet ${r.boss || r.legend ? 'boss' : ''} ${r.legend ? 'legend' : ''}">
       <div class="rs-head">
-        <span class="chip ${r.boss ? 'dark' : ''}">${r.tag}</span>
-        <span class="diff">${'●'.repeat(r.diff)}<i>${'●'.repeat(4 - r.diff)}</i> ${DIFF_LABEL[r.diff]}</span>
+        <span class="chip ${r.boss || r.legend ? 'dark' : ''}">${r.tag}</span>
+        <span class="diff">${'●'.repeat(r.diff)}<i>${'●'.repeat(4 - r.diff)}</i> ${r.legend ? 'Légende' : DIFF_LABEL[r.diff]}</span>
       </div>
       <h2>${r.name}</h2>
       <p class="rs-area">${icon('pin', 16)} ${r.area}</p>
       <div class="rs-stats">
         <div><b>${r.km}</b><span>km</span></div>
-        <div><b>${r.dplus}</b><span>m D+</span></div>
+        <div><b>${Math.round(r.km * 6.2)}</b><span>min environ</span></div>
         <div><b class="lime-bg">+${r.xp}</b><span>XP</span></div>
       </div>
       <p class="rs-desc">${r.desc}</p>
@@ -397,7 +421,8 @@ function routeSheet(id, onClose) {
         ? `<button class="btn" disabled>${icon('lock', 18)} Débloqué au niveau ${r.level}</button>`
         : `<div class="rs-actions"><button class="btn go" data-start>${icon('play', 18)} Lancer ce parcours</button>
            <button class="btn light sq" data-invite aria-label="Proposer à ${THEM().name} de le courir ensemble">${icon('duo', 20)}</button></div>`}
-      <a class="rs-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.area + ', Bruxelles')}">${icon('pin', 15)} Itinéraire vers le départ</a>
+      ${r.loop ? '' : `<p class="rs-note">${icon('send', 14)} Aller simple : on ne revient pas au point de départ.</p>`}
+      <a class="rs-link" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${r.start[0]},${r.start[1]}&travelmode=walking">${icon('pin', 15)} Itinéraire jusqu'au départ</a>
     </div>`, {
     onMount: (w, c) => {
       w.querySelector('[data-start]')?.addEventListener('click', () => { c(); openRun(id, () => { mapEl = null; map?.dispose(); map = null; rerender(); }); });
@@ -449,7 +474,7 @@ function Journey() {
     return `<button class="node ${kind} ${n.status}" data-node="${n.i}" style="left:${pos[n.i].x}px;top:${pos[n.i].y}px">
       <span class="slab"><span class="slab-top">${icon(n.status === 'locked' ? 'lock' : ic, kind === 'xp' ? 18 : 24)}</span></span>
       ${kind === 'xp' ? `<span class="n-xp">${label}</span>` : `<span class="n-label">${label}</span>`}
-      ${n.status === 'current' || n.status === 'current-locked' ? `<span class="you" style="--c:${skinColor(S().me)}">${blob({ color: skinColor(S().me), size: 46 })}</span>` : ''}
+      ${n.status === 'current' || n.status === 'current-locked' ? `<span class="you" style="--c:${skinColor(S().me)}">${blob({ ...look(S().me), size: 46 })}</span>` : ''}
     </button>`;
   };
   const pathD = pos.map((q, i) => (i ? `L${q.x} ${q.y + 22}` : `M${q.x} ${q.y + 22}`)).join(' ');
@@ -498,7 +523,7 @@ function Duo() {
   <section class="screen duo">
     <div class="team-board">
       <div class="tb-head"><span>${ME().name} & ${THEM().name}</span><span>Semaine en équipe</span></div>
-      <div class="tb-blobs">${blob({ color: skinColor(s.me), size: 92, mood: done >= 2 ? 'fire' : 'happy' })}${blob({ color: skinColor(other(s.me)), size: 92, mood: done >= 2 ? 'fire' : 'happy' })}</div>
+      <div class="tb-blobs">${blob({ ...look(s.me), size: 92, mood: done >= 2 ? 'fire' : 'happy' })}${blob({ ...look(other(s.me)), size: 92, mood: done >= 2 ? 'fire' : 'happy' })}</div>
       <div class="tb-big"><span data-count="${done}">0</span><small>/${MISSIONS.length}</small></div>
       <p class="tb-sub">missions duo réussies cette semaine</p>
       <div class="tb-row"><div><b>${routesTogether}</b><span>parcours conquis à deux</span></div><div><b>${store.missionProgress(s, MISSIONS[0]).v}</b><span>footings ensemble</span></div></div>
@@ -644,9 +669,9 @@ function Profile() {
   const el = h(`
   <section class="screen profile">
     <div class="pf-card" style="--c:${ME().color}">
-      <div class="pf-blob">${blob({ color: skinColor(s.me), size: 120 })}</div>
+      <div class="pf-blob">${blob({ ...look(s.me), size: 120 })}</div>
       <h1>${ME().name}</h1>
-      <p>Niveau ${lv.level} · ${LEVEL_NAMES[Math.min(lv.level - 1, LEVEL_NAMES.length - 1)]}</p>
+      <p>Niveau ${lv.level} · ${levelName(lv.level)}</p>
       <div class="pf-xp"><i style="width:${lv.pct * 100}%"></i></div>
       <small>${fmtNum(lv.into)} / ${fmtNum(lv.span)} XP vers le niveau ${lv.level + 1}</small>
       <div class="pf-stats"><div><b>${totalKm.toFixed(0)}</b><span>km au total</span></div><div><b>${p.runs.length}</b><span>courses</span></div><div><b>${store.streakOf(p)}</b><span>jours de série</span></div></div>
@@ -663,13 +688,13 @@ function Profile() {
       </div>
     </div>
 
-    <h3 class="sec-t">Look de Bloop</h3>
+    <h3 class="sec-t">Looks de Bloop <span>${Object.keys(SKINS).filter((k) => p.skins[k]).length}/${Object.keys(SKINS).length}</span></h3>
     <div class="skins">${Object.entries(SKINS).map(([k, v]) => `
-      <button data-skin="${k}" class="${p.skin === k ? 'on' : ''} ${p.skins[k] ? '' : 'locked'}">${blob({ color: v.color || ME().blob, size: 54 })}<span>${p.skins[k] ? v.name : icon('lock', 14)}</span></button>`).join('')}</div>
+      <button data-skin="${k}" class="${p.skin === k ? 'on' : ''} ${p.skins[k] ? '' : 'locked'}" style="--rc:${RARITY[v.rarity].color}">${blob({ skin: v, color: v.color || ME().blob, size: 54 })}<span>${p.skins[k] ? v.name : icon('lock', 14)}</span><small>${RARITY[v.rarity].label}</small></button>`).join('')}</div>
 
     <h3 class="sec-t">Badges <span>${Object.keys(p.badges).length}/${BADGES.length}</span></h3>
     <div class="badges">${BADGES.map((b) => `
-      <div class="badge ${p.badges[b.id] ? 'on' : ''}" style="--c:${b.color}"><span class="bd-ic">${icon(p.badges[b.id] ? 'star' : 'lock', 22)}</span><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
+      <div class="badge ${p.badges[b.id] ? 'on' : ''} tier-${b.tier.normalize('NFD').replace(/[\u0300-\u036f]/g, '')}" style="--c:${b.color}"><span class="bd-ic">${icon(p.badges[b.id] ? 'star' : 'lock', 22)}</span><em class="bd-tier">${b.tier}</em><b>${b.name}</b><small>${b.desc}</small></div>`).join('')}</div>
 
     <h3 class="sec-t">Mes courses</h3>
     <div class="runs">${p.runs.slice(0, 8).map(runRow).join('') || '<p class="empty">Pas encore de course.</p>'}</div>
@@ -678,6 +703,7 @@ function Profile() {
       <button class="btn ghost" data-switch>Ce n'est pas moi — changer de joueur</button>
       ${s.demo ? '' : '<button class="btn ghost danger" data-reset>Réinitialiser l\'app</button>'}
       <p class="muted small">TANDEM · fait avec amour pour Isaac & Justine</p>
+      <p class="muted small">Parcours calculés sur les chemins piétons d'OpenStreetMap · © contributeurs OpenStreetMap</p>
     </div>
   </section>`);
   el.onclick = async (e) => {
@@ -686,10 +712,7 @@ function Profile() {
     if (t.dataset.conn === 'fitbit') return s.connections.fitbit ? syncFitbit(t) : integ.fitbitConnect();
     if (t.dataset.conn === 'strava') return s.connections.strava ? importStrava(t) : integ.stravaConnect();
     if (t.dataset.how) return setupHelp(t.dataset.how);
-    if (t.dataset.skin) {
-      if (!p.skins[t.dataset.skin]) return toast('Ce look se gagne dans les coffres de la saison');
-      store.update((st) => (st.players[st.me].skin = t.dataset.skin)); haptic(10); return rerender();
-    }
+    if (t.dataset.skin) return skinSheet(t.dataset.skin);
     if ('duo' in t.dataset) return duoSheet();
     if ('switch' in t.dataset) { store.update((st) => (st.me = null)); $('#tabbar')?.remove(); mapEl = null; map?.dispose(); map = null; return onboarding(); }
     if ('reset' in t.dataset && confirm('Tout effacer sur ce téléphone ?')) { store.reset(); location.reload(); }

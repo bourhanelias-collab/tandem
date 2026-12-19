@@ -72,8 +72,15 @@ export async function fitbitSync(days = 7) {
   store.update((st) => {
     const p = st.players[who];
     const day = (d) => (p.days[d] ||= {});
-    const stepSum = {}, azmSum = {};
-    steps.forEach((x) => { const d = civil(x.steps?.interval?.civilStartTime); if (d) stepSum[d] = (stepSum[d] || 0) + +x.steps.count; });
+    const stepSum = {}, azmSum = {}, hourly = {};
+    steps.forEach((x) => {
+      const cs = x.steps?.interval?.civilStartTime, d = civil(cs);
+      if (!d) return;
+      stepSum[d] = (stepSum[d] || 0) + +x.steps.count;
+      const hr = cs.time?.hours;
+      if (hr != null) (hourly[d] ||= Array(24).fill(0))[hr] += +x.steps.count;
+    });
+    Object.entries(hourly).forEach(([d, v]) => (day(d).stepsH = v));
     azm.forEach((x) => { const d = civil(x.activeZoneMinutes?.interval?.civilStartTime); if (d) azmSum[d] = (azmSum[d] || 0) + +x.activeZoneMinutes.activeZoneMinutes; });
     Object.entries(stepSum).forEach(([d, v]) => (day(d).steps = v));
     Object.entries(azmSum).forEach(([d, v]) => (day(d).azm = v));
@@ -82,11 +89,20 @@ export async function fitbitSync(days = 7) {
       const it = x.sleep.interval;
       const d = civil(it.civilEndTime) || it.endTime?.slice(0, 10);
       if (!d) return;
-      day(d).sleepMin = +(x.sleep.summary?.minutesAsleep || 0);
-      const st0 = new Date(it.startTime);
+      const sm = x.sleep.summary || {};
+      day(d).sleepMin = +(sm.minutesAsleep || 0);
+      const st0 = new Date(it.startTime), en = new Date(it.endTime);
       let m = st0.getHours() * 60 + st0.getMinutes();
       if (m < 12 * 60) m += 24 * 60; // coucher après minuit
       day(d).bedtime = m;
+      day(d).wake = en.getHours() * 60 + en.getMinutes();
+      day(d).awakeMin = +(sm.minutesAwake || 0);
+      day(d).fallAsleep = +(sm.minutesToFallAsleep || 0);
+      // phases : profond / léger / paradoxal / éveillé (si le bracelet les fournit)
+      const stg = {};
+      (sm.stagesSummary || []).forEach((g) => { const k = { DEEP: 'deep', LIGHT: 'light', REM: 'rem', AWAKE: 'awake' }[g.type]; if (k) stg[k] = +g.minutes || 0; });
+      if (Object.keys(stg).length) day(d).stages = stg;
+      else delete day(d).stages;
     });
     exo.filter((x) => /RUN/i.test(x.exercise?.exerciseType || '')).forEach((x) => {
       const id = 'gh' + x.name.split('/').pop();

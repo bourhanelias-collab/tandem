@@ -17,7 +17,31 @@
   <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
-  <div id="app"><main id="view"></main></div>
+  <div id="app"><main id="view"><div id="boot" style="padding:80px 28px;text-align:center;font:17px system-ui,sans-serif;color:#555">Chargement…</div></main></div>
+  <script>
+    // Filet de sécurité : jamais d'écran blanc, on affiche ce qui ne va pas + un bouton pour réessayer
+    (function () {
+      function show(msg) {
+        var v = document.getElementById('view');
+        if (!v || (v.children.length && !document.getElementById('boot'))) return;
+        v.innerHTML = '<div style="padding:60px 26px;text-align:center;font:17px system-ui,sans-serif;color:#222">' +
+          '<p style="font-size:22px;font-weight:700">Oups, l’app n’a pas pu démarrer</p>' +
+          '<p style="color:#666;font-size:14px;word-break:break-word">' + String(msg).replace(/</g, '&lt;') + '</p>' +
+          '<button id="retry" style="margin-top:18px;padding:16px 28px;border:0;border-radius:99px;background:#111;color:#fff;font-size:17px">Réessayer</button></div>';
+        document.getElementById('retry').onclick = function () {
+          var done = function () { location.reload(); };
+          if (navigator.serviceWorker && window.caches) {
+            navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })
+              .then(function () { return caches.keys(); }).then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })
+              .then(done, done);
+          } else done();
+        };
+      }
+      window.addEventListener('error', function (e) { if (e.message) show(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+      window.addEventListener('unhandledrejection', function (e) { show((e.reason && e.reason.message) || e.reason); });
+      setTimeout(function () { if (document.getElementById('boot')) show('Le chargement prend trop de temps (navigateur : ' + navigator.userAgent.replace(/.*(Chrome\/[\d.]+|Version\/[\d.]+ Safari|Firefox\/[\d.]+).*/, '$1') + ').'); }, 8000);
+    })();
+  </script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

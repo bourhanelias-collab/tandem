@@ -64,3 +64,7 @@ Astuce : dans l'app Fitbit, activer le partage vers Strava ; les courses du brac
 ## Personnaliser
 Tout le contenu du jeu est dans `js/data.js` : ajouter un parcours, changer les gages, l'objectif commun, les badges.
 Pour Paris : ajouter des parcours avec des coordonnées en km depuis un nouveau point d'origine.
+
+---
+## Pas à pas (dossier `pasapas/`)
+Une deuxième app, pour Alaoui & Maria : remise en forme en douceur, séances guidées, rappels. Voir `pasapas/README.md`.

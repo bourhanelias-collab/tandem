@@ -4,10 +4,12 @@
 // ─────────────────────────────────────────────────────────────
 
 export const PEOPLE = {
+  // variable : jours libres différents chaque semaine (Alaoui, manager chez Aldi)
   alaoui: { name: 'Alaoui', color: '#A9B6FF', soft: '#E3E7FF', ink: '#2B3A8F',
-    defaults: { age: 59, height: 165, weight: 85, knees: false, watch: true } },
+    defaults: { age: 59, height: 165, weight: 85, knees: false, watch: true, variable: true, days: [7], time: '10:00', timeWe: '10:00' } },
+  // Maria, prof : surtout le week-end, parfois un soir
   maria:  { name: 'Maria', color: '#FFB79C', soft: '#FFE6DB', ink: '#9A3D1C',
-    defaults: { age: 59, height: 160, weight: 72, knees: true, watch: false } },
+    defaults: { age: 59, height: 160, weight: 72, knees: true, watch: false, variable: false, days: [3, 6, 7], time: '19:00', timeWe: '10:30' } },
 };
 export const other = (who) => (who === 'alaoui' ? 'maria' : 'alaoui');
 
@@ -80,6 +82,8 @@ export const KINDS = {
   bike:  { title: 'Vélo d’intérieur', short: 'Vélo', icon: 'bike', color: '#8FCBEA' },
   walk:  { title: 'Marche dehors', short: 'Marche', icon: 'walk', color: '#FFB79C' },
   soft:  { title: 'Souplesse & détente', short: 'Souplesse', icon: 'leaf', color: '#D8EFD3' },
+  homewalk: { title: 'Marche à la maison', short: 'Marche', icon: 'walk', color: '#FFB79C' },
+  rest:  { title: 'Journée tranquille', short: 'Repos', icon: 'moon', color: '#E9ECFF' },
 };
 
 export function buildSession(kind, { who, week = 1, level = 2, knees = false, pain = false }) {
@@ -130,13 +134,14 @@ export function buildBike({ who, week = 1, level = 2, knees = false }) {
     note: knees ? 'Réglez la selle assez haut : en bas du coup de pédale, le genou est presque tendu. C’est la clé pour des genoux sans douleur.' : 'Selle à hauteur de hanche quand vous êtes debout à côté du vélo.' };
 }
 
-// Semaine type : 3 séances guidées + marche les autres jours + souplesse le dimanche.
-// days : jours des séances (1 = lundi … 7 = dimanche)
-export function planFor(dayNum, days = [1, 3, 5]) {
+// Une séance par jour libre ; les types tournent d'une semaine à l'autre
+// pour que tout soit travaillé même avec un seul jour libre.
+// Les autres jours : rien d'obligatoire (petite marche facultative).
+const ROTA = ['legs', 'bike', 'upper', 'soft'];
+export function planFor(dayNum, days = [6, 7], week = 1) {
   const i = days.indexOf(dayNum);
-  if (i >= 0) return ['legs', 'bike', 'upper'][i % 3];
-  if (dayNum === 7) return 'soft';
-  return 'walk';
+  if (i < 0) return 'rest';
+  return ROTA[(i + (week - 1) * days.length) % (days.length >= 3 ? 3 : 4)];
 }
 
 // Durée estimée (minutes)
@@ -162,3 +167,42 @@ export const TIPS = [
 
 export const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 export const DAYS_S = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+
+// ── Séances vidéo avec un coach (YouTube, lecteur intégré à l'app) ──
+// Trouvées via la recherche YouTube ; le nom du coach est complété
+// automatiquement au lancement. Une vidéo supprimée ou non intégrable
+// est retirée toute seule de la liste sur le téléphone.
+// knees: true = convient aux genoux sensibles (assis / sans flexion forcée)
+export const VIDEOS = {
+  legs: [
+    { id: 'ZG1DNvpZLdo', label: 'Gym douce senior : renforcement corps complet', coach: 'French And Fit', min: 20, level: 'Très doux', knees: true },
+    { id: 'F7KqIU1Mzhs', label: 'Renforcement musculaire et équilibre', coach: 'Sandrine · Gym Seniors', min: 20, level: 'Doux' },
+    { id: 'biuO2RGkjnw', label: 'Équilibre, réveil musculaire et souplesse', min: 20, level: 'Doux' },
+    { id: '-6UxTufkFbA', label: 'Gym douce senior : corps complet, sans matériel', coach: 'French And Fit', min: 20, level: 'Très doux' },
+    { id: 'ZMJfwEEyDJc', label: 'Gym douce sur chaise : corps complet', coach: 'French And Fit', min: 20, level: 'Très doux', knees: true, seated: true },
+    { id: 'vbDVuI-rLEM', label: 'Gym douce sur chaise pour seniors', min: 20, level: 'Très doux', knees: true, seated: true },
+    { id: 'lz2Mq-YzZ4c', label: 'Sur chaise : bouger les jambes et les bras', min: 20, level: 'Très doux', knees: true, seated: true },
+    { id: '4YpwWPrAIvM', label: 'Genoux : 8 exercices contre l’arthrose', min: 12, level: 'Kiné', knees: true, seated: true },
+    { id: '7cGymofaqHk', label: 'Genoux : 6 exercices à faire en même temps que le kiné', min: 12, level: 'Kiné', knees: true, seated: true },
+  ],
+  upper: [
+    { id: 'u_pB_OkuKks', label: 'Haut du corps avec haltères, spécial 40 ans et +', min: 20, level: 'Modéré' },
+    { id: 'J9M3Ry6F_KQ', label: 'Haut du corps avec haltères, 10 minutes', min: 10, level: 'Doux', knees: true },
+    { id: 'PLhHFCYeV_8', label: 'Haut du corps avec haltères, débutant', min: 15, level: 'Modéré', knees: true },
+    { id: 'tyYfIsMiXj8', label: 'Yoga sur chaise pour les 60 ans et +', min: 20, level: 'Très doux', knees: true, seated: true },
+  ],
+  bike: [
+    { id: 'bdm7WDeY19s', label: 'Cardio vélo sur le rythme, débutant', coach: 'Corine Fortin', min: 20, level: 'Débutant', knees: true },
+    { id: 'bdWq6xPK-eI', label: 'Vélo d’appartement : séance 1 sur 6', min: 30, level: 'Débutant' },
+    { id: 'G_uoRu3ffaU', label: 'Vélo + renforcement, débutant', min: 20, level: 'Modéré' },
+  ],
+  soft: [
+    { id: 'yeo3Qd-k0DU', label: 'Mobilité douce : 9 exercices pour débutants', min: 15, level: 'Très doux', knees: true },
+    { id: 'FsIGRoDutuw', label: 'Gym douce du matin, 50-60 ans', min: 15, level: 'Très doux', knees: true },
+    { id: 'HMCwVBYQ8Zs', label: 'Étirements de tout le corps', min: 15, level: 'Doux' },
+  ],
+  homewalk: [
+    { id: '9EbtopBsdUk', label: 'Marche active à la maison', min: 20, level: 'Doux', knees: true },
+    { id: 'rSU5-z4lBVY', label: 'Marche active sans sauter', min: 20, level: 'Modéré' },
+  ],
+};

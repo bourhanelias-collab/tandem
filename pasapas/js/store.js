@@ -16,9 +16,9 @@ export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 const fresh = () => ({
   v: 1, me: null, profile: null, start: null, level: 2, pain: false,
   weights: [], sleep: {}, hr: [], logs: [],
-  days: [1, 3, 5],
-  reminders: { session: { on: true, time: '18:00' }, bed: { on: true, time: '22:30' }, weigh: { on: true, day: 7, time: '09:30' }, nudge: { on: true } },
-  voice: true, family: '', partner: null, inboxSeen: 0, pushOn: false, tipSeen: 0,
+  days: [6, 7], variable: false, weekDays: {},
+  reminders: { session: { on: true, time: '19:00', timeWe: '10:30' }, bed: { on: true, time: '22:30' }, weigh: { on: true, day: 7, time: '09:30' }, nudge: { on: true } },
+  voice: true, family: '', partner: null, inboxSeen: 0, pushOn: false, tipSeen: 0, coach: {}, badVideos: [],
 });
 
 let state;
@@ -37,6 +37,8 @@ export function choose(who) {
     const d = PEOPLE[who].defaults;
     s.profile = { first: PEOPLE[who].name, last: '', age: d.age, height: d.height, knees: d.knees, watch: d.watch, goal: null };
     s.start = weekStart();
+    s.days = [...d.days]; s.variable = d.variable;
+    s.reminders.session.time = d.time; s.reminders.session.timeWe = d.timeWe;
   });
 }
 export const week = (s = state) => Math.max(1, Math.floor(daysBetween(s.start || today(), today()) / 7) + 1);
@@ -67,11 +69,32 @@ export function addSleep(d, hours, q) { update((s) => (s.sleep[d] = { h: hours, 
 export function addHr(bpm) { update((s) => { s.hr = s.hr.filter((x) => x.d !== today()); s.hr.push({ d: today(), bpm }); }); }
 export const daysSinceActive = () => { const l = state.logs[0]; return l ? daysBetween(l.d, today()) : 99; };
 
+// ── Jours libres ──────────────────────────────────────────────
+// Emploi du temps fixe (Maria) : s.days, modifiable semaine par semaine.
+// Emploi du temps variable (Alaoui) : à renseigner chaque semaine (null = pas encore dit).
+export function daysFor(ws = weekStart()) {
+  const s = state;
+  if (s.weekDays[ws]) return s.weekDays[ws];
+  return s.variable ? null : s.days;
+}
+export function setWeekDays(ws, days) {
+  update((s) => {
+    s.weekDays[ws] = [...days].sort();
+    const keep = Object.keys(s.weekDays).sort().slice(-6);
+    s.weekDays = Object.fromEntries(keep.map((k) => [k, s.weekDays[k]]));
+  });
+}
+export function freeToday() {
+  const ws = weekStart(), d = dayNum();
+  setWeekDays(ws, [...new Set([...(daysFor(ws) || []), d])]);
+}
+
 // ── Programme du jour ─────────────────────────────────────────
 export function todayPlan(d = today()) {
   const s = state;
-  const kind = planFor(dayNum(d), s.days);
+  const kind = planFor(dayNum(d), daysFor(weekStart(d)) || [], week());
   const opts = { who: s.me, week: week(), level: s.level, knees: s.profile?.knees, pain: s.pain };
+  if (kind === 'rest') return { kind, title: KINDS.rest.title, minutes: 10 };
   if (kind === 'walk') return { kind, title: KINDS.walk.title, minutes: walkMinutes(s.me, week(), s.profile?.knees) };
   const sess = kind === 'bike' ? buildBike(opts) : buildSession(kind, opts);
   return { kind, title: sess.title, minutes: sessionMinutes(sess), session: sess };
@@ -80,10 +103,12 @@ export function session(kind) {
   const s = state;
   const opts = { who: s.me, week: week(), level: s.level, knees: s.profile?.knees, pain: s.pain };
   if (kind === 'walk') return { kind, title: KINDS.walk.title, minutes: walkMinutes(s.me, week(), s.profile?.knees) };
+  if (kind === 'homewalk') return { kind, title: KINDS.homewalk.title, minutes: 20 };
   const sess = kind === 'bike' ? buildBike(opts) : buildSession(kind, opts);
   return { kind, title: sess.title, minutes: sessionMinutes(sess), session: sess };
 }
-export const goal = () => weekGoal(week());
+// Objectif réaliste : dépend du nombre de jours libres
+export const goal = () => { const n = (daysFor() || [1, 2]).length; return Math.min(weekGoal(week()), 30 + n * 35); };
 export const strengthThisWeek = () => weekLogs().filter((l) => l.kind === 'legs' || l.kind === 'upper').length;
 
 // Après une séance : on ajuste doucement le niveau
@@ -106,5 +131,6 @@ export function summary() {
     lastActive: s.logs[0]?.d || null, lastWeigh: lw?.d || null,
     recent: s.logs.slice(0, 6).map((l) => ({ d: l.d, kind: l.kind, min: l.min, title: l.title })),
     sleepLast: s.sleep[t] || null,
+    variable: !!s.variable, daysWeek: daysFor() ? weekStart() : null, nextSet: !!s.weekDays[addDays(weekStart(), 7)],
   };
 }

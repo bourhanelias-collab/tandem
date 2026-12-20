@@ -42,6 +42,7 @@ function local(tz: string) {
 const toMin = (hhmm: string) => { const [h, m] = (hhmm || '0:0').split(':').map(Number); return h * 60 + m; };
 const daysAgo = (a: string | null, b: string) => a ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : 99;
 const due = (now: number, at: string) => now >= toMin(at) && now < toMin(at) + 45;
+const monday = (date: string, dow: number) => { const t = new Date(date + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - (dow - 1)); return t.toISOString().slice(0, 10); };
 
 async function tick() {
   await keys();
@@ -54,13 +55,19 @@ async function tick() {
     const todo: [string, string, string][] = [];
     const done = (d.doneToday || []).length > 0 && d.lastActive === L.date;
 
-    if (r.session?.on && (r.session.days || [1, 3, 5]).includes(L.dow) && due(L.min, r.session.time) && sent.session !== L.date && !done)
+    // Jours libres de cette semaine (sinon les jours habituels ; rien si l'emploi du temps est variable et pas encore donné)
+    const ws = monday(L.date, L.dow);
+    const free: number[] = r.session?.daysWeek === ws ? (r.session.days || []) : (r.session?.base || []);
+    const at = L.dow >= 6 ? (r.session?.timeWe || r.session?.time) : r.session?.time;
+    if (r.session?.on && free.includes(L.dow) && due(L.min, at) && sent.session !== L.date && !done)
       todo.push(['session', `C’est l’heure de bouger, ${first} 💪`, `Au programme : ${d.todayTitle || 'votre séance'}. Quelques minutes suffisent !`]);
     if (r.bed?.on && due(L.min, r.bed.time) && sent.bed !== L.date)
       todo.push(['bed', 'Bientôt l’heure de dormir 🌙', 'On pose le téléphone, on éteint la télé… Une bonne nuit, c’est la moitié de la forme.']);
     if (r.weigh?.on && L.dow === (r.weigh.day || 7) && due(L.min, r.weigh.time) && sent.weigh !== L.date && daysAgo(d.lastWeigh, L.date) >= 5)
       todo.push(['weigh', 'Petite pesée de la semaine ⚖️', 'Le matin, avant le petit-déjeuner : un chiffre à noter dans l’app, et c’est tout.']);
-    if (r.nudge?.on !== false && due(L.min, '11:00') && daysAgo(d.lastActive, L.date) >= 3 && daysAgo(sent.nudge || null, L.date) >= 3)
+    if (r.session?.variable && !d.nextSet && L.dow === 7 && due(L.min, '19:30') && sent.askdays !== L.date)
+      todo.push(['askdays', `Votre planning de la semaine, ${first} ?`, 'Dites-moi en un appui quel(s) jour(s) vous serez libre : je prépare les séances.']);
+    if (r.nudge?.on !== false && (free.includes(L.dow) || L.dow >= 6) && due(L.min, '11:00') && daysAgo(d.lastActive, L.date) >= 5 && daysAgo(sent.nudge || null, L.date) >= 4)
       todo.push(['nudge', `On reprend en douceur, ${first} ?`, 'Une marche de 10 minutes aujourd’hui, ce serait déjà très bien 🌿']);
 
     for (const [type, title, body] of todo) { sent[type] = L.date; if (await send(row, title, body, type)) n++; }

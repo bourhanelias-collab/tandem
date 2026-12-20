@@ -4,13 +4,20 @@ Web-app (PWA) pour Alaoui & Maria : remise en forme progressive à ~60 ans, sans
 Pas de compte, pas de mot de passe : on choisit son portrait au premier lancement, c'est tout.
 
 - **Aujourd'hui** : une seule chose à faire par jour (séance guidée, marche, ou souplesse) + un gros bouton « Commencer ».
-- **Séances guidées** : un petit personnage montre chaque mouvement, la voix lit les consignes, minuteur et pauses automatiques.
-  Matériel : une chaise, un mur, des haltères légers, le lit. Version **genoux sensibles** (Maria) : pas de flexion forcée, beaucoup d'exercices assis, vélo selle haute.
+- **Séances avec un coach en vidéo** : pour chaque séance on choisit son coach (vidéos YouTube de coachs qui font l'exercice avec vous, comptent et annoncent les pauses).
+  La vidéo est intégrée dans l'app avec **nos propres boutons** (lecture/pause, ±10 s, double-tap, barre de progression, temps écoulé/restant, plein écran) ; pas de boutons YouTube.
+  Le coach choisi devient « votre coach » et se relance directement la fois suivante. Une vidéo supprimée ou non intégrable est retirée automatiquement de la liste.
+  Chaînes retenues : French And Fit, Sandrine (Gym Seniors), Corine Fortin (vélo d'appartement) et d'autres ; la liste est dans `js/data.js` (`VIDEOS`), facile à modifier.
+  ⚠️ Les publicités YouTube ne peuvent pas être bloquées légalement : elles disparaissent avec YouTube Premium sur le compte Google du téléphone. Si une pub apparaît, l'app laisse passer les appuis pour pouvoir la « Passer ».
+- **Sans vidéo** : séance guidée par l'app (petit personnage animé, voix, minuteur). Matériel : chaise, mur, haltères légers, lit. Version **genoux sensibles** (Maria).
+- **Emploi du temps** : jours libres fixes (Maria : mercredi, samedi, dimanche ; 19 h en semaine, 10 h 30 le week-end) ou **variables d'une semaine à l'autre** (Alaoui) :
+  l'app demande chaque dimanche soir (notification à 19 h 30 + carte sur l'accueil) quel(s) jour(s) seront libres la semaine suivante. Bouton « Je suis libre aujourd'hui » à tout moment.
+  Les autres jours sont des jours de repos (petite marche facultative). Les types de séance tournent d'une semaine à l'autre, et l'objectif s'adapte au nombre de jours libres.
 - **Programme 12 semaines** : Démarrage → Progression → Confiance. L'intensité s'ajuste après chaque séance (« Facile / Bien / Difficile », « genoux sensibles ? »).
 - **Objectif santé** : 150 min d'activité par semaine (recommandation OMS), atteint progressivement.
 - **Suivi** : poids (une pesée par semaine), sommeil (un appui le matin), pouls au repos (montre), historique.
 - **En famille** : chacun voit si l'autre a bougé et peut lui envoyer un encouragement (notification).
-- **Rappels** (vraies notifications, même app fermée) : jours de séance, coucher, pesée du dimanche, petit coup de pouce après 3 jours sans bouger.
+- **Rappels** (vraies notifications, même app fermée) : séance les jours libres, coucher, pesée du dimanche, question du planning (emploi du temps variable), petit coup de pouce après 5 jours sans bouger.
 - **Bluetooth (facultatif, Chrome Android)** : vélo Yesoul (protocole FTMS : vitesse, cadence, watts, distance) et montre Xiaomi en mode « diffusion de la fréquence cardiaque ».
 
 ## Structure
@@ -20,7 +27,7 @@ config.js            Supabase + clé publique Web Push (aucun secret)
 js/app.js            écrans : premier lancement, Aujourd'hui, Séances, Progrès, Moi
 js/data.js           profils, exercices, programme 12 semaines, conseils  ← tout le contenu est ici
 js/figure.js         personnage animé (une pose A ⇄ B par exercice)
-js/session.js        lecteur de séance : exercices, vélo guidé, marche
+js/session.js        lecteurs de séance : vidéo coach, exercices guidés, vélo, marche
 js/store.js          données locales (restent sur le téléphone)
 js/sync.js           synchro des deux téléphones + abonnement aux notifications
 js/ble.js            vélo / montre en Bluetooth

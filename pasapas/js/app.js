@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // PAS À PAS — écrans et navigation
 // ─────────────────────────────────────────────────────────────
-import { PEOPLE, EX, KINDS, PHASES, phaseOf, TIPS, DAYS, DAYS_S, other, planFor, EFFORT } from './data.js';
+import { PEOPLE, EX, KINDS, PHASES, phaseOf, TIPS, DAYS, DAYS_S, other, planFor, EFFORT, VIDEOS } from './data.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
 import * as player from './session.js';
@@ -108,35 +108,58 @@ function stepProfile() {
   };
 }
 
-const TIMES = [['10:00', 'Le matin'], ['12:30', 'Le midi'], ['18:00', 'En fin de journée'], ['19:30', 'Le soir']];
+const WD_TIMES = [['07:30', 'Tôt le matin'], ['12:30', 'Le midi'], ['19:00', 'En rentrant'], ['20:30', 'Après le dîner']];
+const WE_TIMES = [['09:00', 'Le matin'], ['10:30', 'Fin de matinée'], ['15:00', 'L’après-midi'], ['17:30', 'En fin de journée']];
 const BEDS = ['22:00', '22:30', '23:00', '23:30'];
 const minus30 = (t) => { const [hh, mm] = t.split(':').map(Number); const m = hh * 60 + mm - 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const plus30 = (t) => { const [hh, mm] = t.split(':').map(Number); const m = hh * 60 + mm + 30; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const hm = (t) => t.replace(':', 'h');
+const dayPicker = (days, attr = 'data-day') => `<div class="days">${DAYS_S.map((d, i) => `<button ${attr}="${i + 1}" class="${days.includes(i + 1) ? 'on' : ''}" aria-label="${DAYS[i]}">${d}</button>`).join('')}</div>`;
+const chipPick = (list, cur, attr) => `<div class="chips">${list.map(([t, l]) => `<button ${attr}="${t}" class="${t === cur ? 'on' : ''}">${l}<small>${hm(t)}</small></button>`).join('')}</div>`;
+function wirePick(root, attr, get, set, multi = false) {
+  root.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => {
+    const v = b.getAttribute(attr);
+    if (multi) { const n = +v, cur = get(); set(cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n].sort()); b.classList.toggle('on'); }
+    else { set(v); root.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); }
+    haptic(8);
+  }));
+}
 
 function stepDays() {
   const s = S();
-  let days = [...s.days], time = s.reminders.session.time, bed = plus30(s.reminders.bed.time);
+  const st = { variable: s.variable, days: [...s.days], week: [...(store.daysFor() || [])], time: s.reminders.session.time, timeWe: s.reminders.session.timeWe, bed: plus30(s.reminders.bed.time) };
   view.innerHTML = '';
   const el = h(`
   <section class="onb form">
-    <div class="onb-head">${avatar(s.me, 84)}<div><p class="kicker">Étape 2 sur 3</p><h1>Votre semaine</h1></div></div>
-    <p class="lead">Trois petites séances guidées par semaine (20 minutes environ). Les autres jours : une marche.</p>
-    <h3>Quels jours ?</h3>
-    <div class="days">${DAYS_S.map((d, i) => `<button data-day="${i + 1}" class="${days.includes(i + 1) ? 'on' : ''}" aria-label="${DAYS[i]}">${d}</button>`).join('')}</div>
-    <h3>À quel moment ?</h3>
-    <div class="chips">${TIMES.map(([t, l]) => `<button data-time="${t}" class="${t === time ? 'on' : ''}">${l}<small>${t.replace(':', 'h')}</small></button>`).join('')}</div>
+    <div class="onb-head">${avatar(s.me, 84)}<div><p class="kicker">Étape 2 sur 3</p><h1>Votre emploi du temps</h1></div></div>
+    <p class="lead">L’app prévoit une séance de 15 à 25 minutes les jours où vous êtes libre, et rien les autres jours.</p>
+    <div class="toggles">
+      <button class="tog radio ${!st.variable ? 'on' : ''}" data-v="0">${icon('cal', 24)}<span><b>Mes jours libres sont toujours les mêmes</b><small>Par exemple le week-end</small></span><i></i></button>
+      <button class="tog radio ${st.variable ? 'on' : ''}" data-v="1">${icon('sync', 24)}<span><b>Ça change chaque semaine</b><small>L’app vous demandera vos jours libres chaque dimanche soir</small></span><i></i></button>
+    </div>
+    <div data-fixed ${st.variable ? 'hidden' : ''}><h3>Mes jours libres</h3>${dayPicker(st.days)}</div>
+    <div data-var ${st.variable ? '' : 'hidden'}><h3>Cette semaine, je suis libre le…</h3>${dayPicker(st.week, 'data-wk')}<p class="muted small">Aucun jour cette semaine ? Laissez vide.</p></div>
+    <h3>Si c’est un jour de semaine, plutôt…</h3>${chipPick(WD_TIMES, st.time, 'data-time')}
+    <h3>Le week-end, plutôt…</h3>${chipPick(WE_TIMES, st.timeWe, 'data-twe')}
     <h3>Heure idéale pour aller au lit</h3>
-    <div class="chips four">${BEDS.map((t) => `<button data-bed="${t}" class="${t === bed ? 'on' : ''}">${t.replace(':', 'h')}</button>`).join('')}</div>
+    <div class="chips four">${BEDS.map((t) => `<button data-bed="${t}" class="${t === st.bed ? 'on' : ''}">${hm(t)}</button>`).join('')}</div>
     <button class="btn big" data-next>Continuer ${icon('arrow', 22)}</button>
   </section>`);
   view.appendChild(el);
-  const sel = (attr, fn) => el.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => { fn(b); haptic(8); }));
-  sel('data-day', (b) => { const d = +b.dataset.day; days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort(); b.classList.toggle('on'); });
-  sel('data-time', (b) => { time = b.dataset.time; el.querySelectorAll('[data-time]').forEach((x) => x.classList.toggle('on', x === b)); });
-  sel('data-bed', (b) => { bed = b.dataset.bed; el.querySelectorAll('[data-bed]').forEach((x) => x.classList.toggle('on', x === b)); });
+  el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => {
+    st.variable = b.dataset.v === '1';
+    el.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b));
+    el.querySelector('[data-fixed]').hidden = st.variable; el.querySelector('[data-var]').hidden = !st.variable; haptic(8);
+  }));
+  wirePick(el, 'data-day', () => st.days, (v) => (st.days = v), true);
+  wirePick(el, 'data-wk', () => st.week, (v) => (st.week = v), true);
+  wirePick(el, 'data-time', null, (v) => (st.time = v));
+  wirePick(el, 'data-twe', null, (v) => (st.timeWe = v));
+  wirePick(el, 'data-bed', null, (v) => (st.bed = v));
   el.querySelector('[data-next]').onclick = () => {
-    if (!days.length) return toast('Choisissez au moins un jour 🙂');
-    store.update((st) => { st.days = days; st.reminders.session.time = time; st.reminders.bed.time = minus30(bed); });
+    if (!st.variable && !st.days.length) return toast('Choisissez au moins un jour 🙂');
+    store.update((x) => { x.variable = st.variable; x.days = st.days.length ? st.days : x.days; x.reminders.session.time = st.time; x.reminders.session.timeWe = st.timeWe; x.reminders.bed.time = minus30(st.bed); });
+    if (st.variable) store.setWeekDays(store.weekStart(), st.week);
     stepNotif();
   };
 }
@@ -206,7 +229,7 @@ function home() {
   const s = S(), t = store.today(), w = store.week(), ph = phaseOf(w);
   const plan = store.todayPlan();
   const done = store.logsOn(t);
-  const doneMain = done.some((l) => l.kind === plan.kind || (plan.kind !== 'walk' && l.kind !== 'walk' && l.kind !== 'other'));
+  const doneMain = plan.kind === 'rest' ? done.length > 0 : done.some((l) => l.kind === plan.kind || (plan.kind !== 'walk' && l.kind !== 'walk' && l.kind !== 'other'));
   const wk = store.weekMinutes(), goal = store.goal();
   const el = h(`<section class="screen home"></section>`);
 
@@ -216,31 +239,12 @@ function home() {
     <div class="hello-pill"><div><b>${hello()} ${esc(s.profile.first)}</b><small>Semaine ${w} · ${ph.name}</small></div><button data-go="me" aria-label="Mon profil">${icon('dots', 24)}</button></div>
   </header>`));
 
+  // Planning de la semaine (emploi du temps variable)
+  const ask = askWeekCard();
+  if (ask) el.appendChild(ask);
+
   // Carte du jour
-  const k = KINDS[plan.kind];
-  const today = h(`<article class="card today ${doneMain ? 'done' : ''}">
-    <div class="today-top"><span class="date">${fullDate()}</span>${doneMain ? `<span class="pill ok">${icon('check', 16, 3)} Fait</span>` : ''}</div>
-    <div class="today-main">
-      <div>
-        <p class="kicker">${doneMain ? 'Bravo, c’est fait !' : plan.kind === 'walk' ? 'Aujourd’hui, on marche' : plan.kind === 'soft' ? 'Aujourd’hui, en douceur' : 'Votre séance du jour'}</p>
-        <h2>${esc(plan.title)}</h2>
-        <p class="meta">${icon('clock', 18)} ${plan.minutes} min${plan.kind === 'walk' ? ' dehors, à votre rythme' : ''}</p>
-      </div>
-      <div class="today-fig" style="background:${k.color}"></div>
-    </div>
-    ${doneMain
-      ? `<p class="today-done">${esc(done.map((l) => `${KINDS[l.kind]?.short || 'Activité'} ${l.min} min`).join(' · '))}</p>
-         <button class="cta light" data-extra><span>Une petite marche en plus ?</span><i>${icon('arrow', 22)}</i></button>`
-      : `<button class="cta" data-start><span>Commencer</span><i>${icon('arrow', 22)}</i></button>`}
-    <button class="link" data-other>${plan.kind === 'walk' ? 'Il pleut ? Faire du vélo à la place' : 'Pas envie de ça ? Choisir autre chose'}</button>
-  </article>`);
-  el.appendChild(today);
-  const figBox = today.querySelector('.today-fig');
-  const pose = plan.kind === 'walk' ? 'walk' : plan.kind === 'bike' ? 'bike' : EX[plan.session.blocks[3]?.ex || 'march'].pose;
-  animate(figBox, pose, s.me);
-  today.querySelector('[data-start]')?.addEventListener('click', () => launch(plan));
-  today.querySelector('[data-extra]')?.addEventListener('click', () => launch(store.session('walk')));
-  today.querySelector('[data-other]').onclick = () => plan.kind === 'walk' ? preview(store.session('bike')) : chooser();
+  el.appendChild(todayCard(plan, done, doneMain));
 
   // Rappels du jour (sommeil, pesée)
   const hr = new Date().getHours();
@@ -281,6 +285,75 @@ function home() {
 
   el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   return el;
+}
+
+const firstVideo = (kind) => {
+  const s = S(), bad = s.badVideos || [];
+  const list = videosFor(kind);
+  return list.find((v) => v.id === s.coach[kind]) || list[0];
+};
+function videosFor(kind) {
+  const s = S(), bad = s.badVideos || [], knees = s.profile.knees || s.pain;
+  let list = (VIDEOS[kind] || []).filter((v) => !bad.includes(v.id));
+  if (knees) list = [...list.filter((v) => v.knees), ...list.filter((v) => !v.knees && !(kind === 'legs'))];
+  else list = [...list.filter((v) => !v.seated), ...list.filter((v) => v.seated)];
+  const fav = s.coach[kind];
+  return [...list.filter((v) => v.id === fav), ...list.filter((v) => v.id !== fav)];
+}
+const coachName = (v) => S().coachNames?.[v.id] || v.coach || 'Coach YouTube';
+
+function todayCard(plan, done, doneMain) {
+  const s = S(), k = KINDS[plan.kind];
+  const rest = plan.kind === 'rest';
+  const vid = !rest && plan.kind !== 'walk' ? firstVideo(plan.kind) : null;
+  const kicker = doneMain ? 'Bravo, c’est fait !' : rest ? 'Pas de séance prévue' : plan.kind === 'walk' ? 'Aujourd’hui, on marche' : plan.kind === 'soft' ? 'Aujourd’hui, en douceur' : 'Votre séance du jour';
+  const c = h(`<article class="card today ${doneMain ? 'done' : ''} ${rest ? 'rest' : ''}">
+    <div class="today-top"><span class="date">${fullDate()}</span>${doneMain ? `<span class="pill ok">${icon('check', 16, 3)} Fait</span>` : ''}</div>
+    <div class="today-main">
+      <div>
+        <p class="kicker">${kicker}</p>
+        <h2>${esc(plan.title)}</h2>
+        <p class="meta">${rest ? 'Profitez-en pour vous reposer 🌿' : `${icon('clock', 18)} ${vid ? vid.min : plan.minutes} min${vid ? ' avec un coach' : plan.kind === 'walk' ? ' dehors' : ''}`}</p>
+      </div>
+      ${vid && !doneMain ? `<button class="today-vid" data-vid><img src="${thumbUrl(vid.id)}" alt=""><span>${icon('play', 26)}</span></button>` : `<div class="today-fig" style="background:${k.color}"></div>`}
+    </div>
+    ${doneMain
+      ? `<p class="today-done">${esc(done.map((l) => `${KINDS[l.kind]?.short || 'Activité'} ${l.min} min`).join(' · '))}</p>
+         <button class="cta light" data-extra><span>Une petite marche en plus ?</span><i>${icon('arrow', 22)}</i></button>`
+      : rest ? `<button class="cta" data-free><span>Je suis libre aujourd’hui</span><i>${icon('arrow', 22)}</i></button>
+         <button class="link" data-extra>Juste une petite marche de 10 minutes ?</button>`
+      : `<button class="cta" data-start><span>${vid ? 'Commencer avec le coach' : 'Commencer'}</span><i>${icon('arrow', 22)}</i></button>
+         <button class="link" data-other>${plan.kind === 'walk' ? 'Il pleut ? Marcher à la maison avec un coach' : 'Choisir un autre coach ou une autre séance'}</button>`}
+  </article>`);
+  const fig = c.querySelector('.today-fig');
+  if (fig) animate(fig, rest ? 'breathe' : plan.kind === 'walk' ? 'walk' : plan.kind === 'bike' ? 'bike' : EX[plan.session?.blocks[3]?.ex || 'march'].pose, s.me);
+  const startVid = () => player.runVideo(plan, vid, done_, (m) => { toast(esc(m), 4000); preview(plan); });
+  c.querySelector('[data-vid]')?.addEventListener('click', startVid);
+  c.querySelector('[data-start]')?.addEventListener('click', () => (vid ? startVid() : preview(plan)));
+  c.querySelector('[data-extra]')?.addEventListener('click', () => preview({ ...store.session('walk'), minutes: rest ? 10 : store.session('walk').minutes }));
+  c.querySelector('[data-other]')?.addEventListener('click', () => (plan.kind === 'walk' ? preview(store.session('homewalk')) : preview(plan)));
+  c.querySelector('[data-free]')?.addEventListener('click', () => { store.freeToday(); haptic(20); toast('Super ! Voici votre séance du jour 💪'); rerender(); });
+  return c;
+}
+
+// « Quels jours êtes-vous libre ? » (emploi du temps variable, ou pour changer une semaine)
+function askWeekCard() {
+  const s = S();
+  if (!s.variable) return null;
+  const sunday = store.dayNum() === 7 && new Date().getHours() >= 12;
+  const ws = sunday ? store.addDays(store.weekStart(), 7) : store.weekStart();
+  if (store.daysFor(ws) && !(sunday && !s.weekDays[ws])) return null;
+  if (s.weekDays[ws]) return null;
+  const c = h(`<article class="card askweek">
+    <div class="sq-h"><span class="sq-i">${icon('cal', 22)}</span><div><h3>${sunday ? 'La semaine prochaine' : 'Cette semaine'}, quel(s) jour(s) êtes-vous libre ?</h3><small>Touchez vos jours de repos, puis validez</small></div></div>
+    ${dayPicker([], 'data-ad')}
+    <div class="aw-b"><button class="btn ghost" data-none>Aucun</button><button class="btn" data-ok>Valider</button></div>
+  </article>`);
+  let picked = [];
+  wirePick(c, 'data-ad', () => picked, (v) => (picked = v), true);
+  c.querySelector('[data-ok]').onclick = () => { store.setWeekDays(ws, picked); toast(picked.length ? `C’est noté : ${picked.map((d) => DAYS[d - 1].toLowerCase()).join(', ')} ✓` : 'C’est noté. Une petite marche quand vous pouvez 🙂'); rerender(); sync.push().catch(() => {}); };
+  c.querySelector('[data-none]').onclick = () => { store.setWeekDays(ws, []); toast('C’est noté. Bon courage pour cette semaine 💪'); rerender(); sync.push().catch(() => {}); };
+  return c;
 }
 
 function sleepCard() {
@@ -375,38 +448,52 @@ function quickLog(kind) {
   });
 }
 function chooser() {
-  const list = ['legs', 'upper', 'bike', 'walk', 'soft'];
+  const list = ['legs', 'upper', 'bike', 'soft', 'walk', 'homewalk'];
   sheet(`<div class="sh"><h2>Que voulez-vous faire ?</h2>
-    <div class="kinds">${list.map((k) => { const p = store.session(k); return `<button data-k="${k}"><span class="kf" style="background:${KINDS[k].color}">${still(k === 'walk' ? 'walk' : k === 'bike' ? 'bike' : k === 'legs' ? (S().profile.knees ? 'knee_ext' : 'chair_stand') : k === 'upper' ? 'wall_push' : 'reach', S().me)}</span><b>${KINDS[k].title}</b><small>${p.minutes} min</small></button>`; }).join('')}</div></div>`, {
+    <div class="kinds">${list.map((k) => { const p = store.session(k); const v = k !== 'walk' ? firstVideo(k) : null; return `<button data-k="${k}"><span class="kf" style="background:${KINDS[k].color}">${v ? `<img src="${thumbUrl(v.id)}" alt="">` : still('walk', S().me)}</span><b>${KINDS[k].title}</b><small>${v ? v.min : p.minutes} min</small></button>`; }).join('')}</div></div>`, {
     onMount: (w, close) => w.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { close(); setTimeout(() => preview(store.session(b.dataset.k)), 300); })),
   });
 }
 
-// Aperçu d'une séance
+// Choix de la séance : un coach en vidéo, ou le guide de l'app (sans vidéo)
 function preview(plan) {
   const s = S();
-  let body = '';
-  if (plan.kind === 'walk') body = `<p class="lead">Marchez ${plan.minutes} minutes dehors, à un rythme où vous êtes un peu essoufflé·e mais capable de parler.</p>
-    <ul class="hints"><li>${icon('check', 18)} De bonnes chaussures</li><li>${icon('check', 18)} Un terrain plat si les genoux sont sensibles</li><li>${icon('check', 18)} L’app compte le temps (et la distance si vous voulez)</li></ul>`;
-  else if (plan.kind === 'bike') body = `<p class="lead">${esc(plan.session.note)}</p>
-    <div class="segs">${plan.session.segs.map((g) => `<i style="flex:${g.min};background:${EFFORT[g.e].color}"></i>`).join('')}</div>
-    <div class="legend">${Object.values(EFFORT).map((e) => `<span><i style="background:${e.color}"></i>${e.label}</span>`).join('')}</div>`;
-  else {
+  const vids = plan.kind === 'walk' ? [] : videosFor(plan.kind);
+  const fav = s.coach[plan.kind];
+  let guide = '';
+  if (plan.kind === 'walk') guide = `<p class="lead">Marchez ${plan.minutes} minutes dehors, un peu essoufflé·e mais capable de parler. L’app compte le temps (et la distance si vous voulez).</p>`;
+  else if (plan.kind === 'bike') guide = `<div class="segs">${plan.session.segs.map((g) => `<i style="flex:${g.min};background:${EFFORT[g.e].color}"></i>`).join('')}</div><p class="muted small">${esc(plan.session.note)}</p>`;
+  else if (plan.session) {
     const uniq = [...new Map(plan.session.blocks.map((b) => [b.ex, b])).values()];
-    const gear = [...new Set(uniq.map((b) => EX[b.ex].gear).filter(Boolean).flatMap((g) => g.split(' · ')))];
-    body = `${gear.length ? `<p class="gear">${icon('info', 20)}<span>Il vous faut : <b>${gear.join(', ')}</b></span></p>` : ''}
-      <ol class="exlist">${uniq.map((b) => `<li><span class="mini">${still(EX[b.ex].pose, s.me)}</span><div><b>${esc(EX[b.ex].name)}</b><small>${b.reps ? `${b.reps} fois` : `${b.sec} secondes`}${b.sets > 1 ? ` · ${b.sets} séries` : ''}</small></div></li>`).join('')}</ol>`;
+    guide = `<p class="muted small">${uniq.map((b) => esc(EX[b.ex].name)).join(' · ')}</p>`;
   }
   sheet(`<div class="sh preview">
-    <p class="kicker">${plan.minutes} minutes</p><h2>${esc(plan.title)}</h2>${body}
-    <button class="cta" data-go><span>Commencer</span><i>${icon('arrow', 22)}</i></button></div>`, {
+    <p class="kicker">${esc(plan.title)}</p>
+    <h2>${vids.length ? 'Avec quel coach ?' : 'C’est parti ?'}</h2>
+    ${vids.length ? `<div class="coaches">${vids.map((v) => `<button class="coach" data-v="${v.id}">
+        <span class="cth"><img src="${thumbUrl(v.id)}" alt="" loading="lazy"><i>${icon('play', 22)}</i><em>${v.min} min</em></span>
+        <span class="ctx">${v.id === fav ? '<small class="fav">Votre coach</small>' : ''}<b>${esc(v.label)}</b><small>${esc(coachName(v))} · ${esc(v.level)}</small></span>
+      </button>`).join('')}</div>
+      <p class="muted small adnote">${icon('info', 16)} Vidéos YouTube : une courte publicité peut parfois apparaître au début.</p>` : ''}
+    ${plan.kind === 'homewalk' ? '' : `<div class="guide">
+      <div class="gh"><span class="gi" style="background:${KINDS[plan.kind].color}">${icon(KINDS[plan.kind].icon, 22)}</span><div><b>${plan.kind === 'walk' ? 'Marcher dehors' : 'Sans vidéo, guidé par l’app'}</b><small>${plan.minutes} min · ${plan.kind === 'walk' ? 'chronomètre et GPS' : 'marche aussi sans internet'}</small></div></div>
+      ${guide}
+      <button class="cta ${vids.length ? 'light' : ''}" data-guide><span>${plan.kind === 'walk' ? 'Partir marcher' : 'Commencer sans vidéo'}</span><i>${icon('arrow', 22)}</i></button>
+    </div>`}
+  </div>`, {
     cls: 'tall',
-    onMount: (w, close) => (w.querySelector('[data-go]').onclick = () => { close(); setTimeout(() => player.start(plan, done), 250); }),
+    onMount: (w, close) => {
+      w.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => {
+        const v = vids.find((x) => x.id === b.dataset.v);
+        close(); setTimeout(() => player.runVideo(plan, v, done_, (m) => { toast(esc(m), 4000); preview(plan); }), 250);
+      }));
+      w.querySelector('[data-guide]')?.addEventListener('click', () => { close(); setTimeout(() => player.start(plan, done_), 250); });
+    },
   });
 }
+const thumbUrl = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 function launch(plan) { preview(plan); }
-function done(msg) { toast(esc(msg), 3800); render(); sync.push().catch(() => {}); }
-
+function done_(msg) { toast(esc(msg), 3800); render(); sync.push().catch(() => {}); }
 // ═══ Séances ═════════════════════════════════════════════════
 function plan() {
   const s = S(), w = store.week(), ph = phaseOf(w), ws = store.weekStart(), t = store.today();
@@ -418,25 +505,29 @@ function plan() {
     <div class="ph-names">${PHASES.map((p) => `<span>${p.name}</span>`).join('')}</div>
   </article>`));
   const wk = h(`<div class="days-list"></div>`);
+  const free = store.daysFor(ws);
   for (let i = 0; i < 7; i++) {
-    const d = store.addDays(ws, i), kind = planFor(i + 1, s.days), p = store.session(kind);
+    const d = store.addDays(ws, i), kind = free ? planFor(i + 1, free, w) : 'rest', p = store.session(kind === 'rest' ? 'walk' : kind);
     const lg = store.logsOn(d), isDone = lg.length > 0;
-    const row = h(`<button class="day-row ${d === t ? 'today' : ''} ${isDone ? 'done' : ''} ">
+    const v = kind !== 'rest' && kind !== 'walk' ? firstVideo(kind) : null;
+    const row = h(`<button class="day-row ${d === t ? 'today' : ''} ${isDone ? 'done' : ''} ${kind === 'rest' ? 'off' : ''}">
       <span class="dn"><small>${DAYS[i].slice(0, 3)}</small><b>${store.parse(d).getDate()}</b></span>
       <span class="dk" style="background:${KINDS[kind].color}">${icon(KINDS[kind].icon, 22)}</span>
-      <span class="dt"><b>${esc(p.title)}</b><small>${isDone ? lg.map((l) => `${l.min} min`).join(' + ') + ' ✓' : `${p.minutes} min`}</small></span>
+      <span class="dt"><b>${kind === 'rest' ? (free ? 'Repos' : 'À définir') : esc(KINDS[kind].title)}</b><small>${isDone ? lg.map((l) => `${l.min} min`).join(' + ') + ' ✓' : kind === 'rest' ? (free ? 'Marche facultative' : 'Dites quels jours vous êtes libre') : `${v ? v.min : p.minutes} min`}</small></span>
       ${isDone ? `<span class="ok">${icon('check', 18, 3)}</span>` : icon('chev', 20)}
     </button>`);
-    row.onclick = () => preview(p);
+    row.onclick = () => (kind === 'rest' ? (free ? preview({ ...store.session('walk'), minutes: 10 }) : weekSheet(ws)) : preview(store.session(kind)));
     wk.appendChild(row);
   }
-  el.appendChild(h(`<h2 class="sec">Cette semaine</h2>`));
+  el.appendChild(h(`<div class="sec-row"><h2 class="sec">Cette semaine</h2><button class="btn ghost sm" data-wk>${icon('cal', 18)} Mes jours libres</button></div>`));
   el.appendChild(wk);
+  el.querySelector('[data-wk]').onclick = () => weekSheet(ws);
   el.appendChild(h(`<h2 class="sec">Toutes les séances</h2>`));
   const grid = h(`<div class="kgrid"></div>`);
-  [['legs', s.profile.knees ? 'knee_ext' : 'chair_stand'], ['upper', 'wall_push'], ['bike', 'bike'], ['walk', 'walk'], ['soft', 'reach']].forEach(([k, pose]) => {
-    const p = store.session(k);
-    const b = h(`<button class="kcard" style="--k:${KINDS[k].color}"><span class="kf">${still(pose, s.me)}</span><b>${KINDS[k].title}</b><small>${p.minutes} min</small></button>`);
+  [['legs'], ['upper'], ['bike'], ['soft'], ['walk', 'walk'], ['homewalk']].forEach(([k, pose]) => {
+    const p = store.session(k), v = pose ? null : firstVideo(k);
+    const n = v ? videosFor(k).length : 0;
+    const b = h(`<button class="kcard" style="--k:${KINDS[k].color}"><span class="kf">${v ? `<img src="${thumbUrl(v.id)}" alt="" loading="lazy"><i>${icon('play', 20)}</i>` : still(pose, s.me)}</span><b>${KINDS[k].title}</b><small>${v ? `${n} coach${n > 1 ? 's' : ''} · ${v.min} min` : `${p.minutes} min`}</small></button>`);
     b.onclick = () => preview(p);
     grid.appendChild(b);
   });
@@ -557,11 +648,11 @@ function me() {
   const rc = h(`<article class="card set">
     <h3>${icon('bell', 22)} Rappels</h3>
     ${pushOk ? '' : `<div class="warn"><p>Les notifications ne sont pas activées sur ce téléphone.</p><button class="btn" data-push>Activer</button></div>`}
-    <div class="srow"><div><b>Séances</b><small>${s.days.map((d) => DAYS[d - 1].slice(0, 3)).join(', ')} à ${r.session.time.replace(':', 'h')}</small></div><button class="sw ${r.session.on ? 'on' : ''}" data-r="session"><i></i></button></div>
+    <div class="srow"><div><b>Séances</b><small>${s.variable ? 'Vos jours libres de la semaine' : s.days.map((d) => DAYS[d - 1].slice(0, 3)).join(', ')} · ${hm(r.session.time)} en semaine, ${hm(r.session.timeWe)} le week-end</small></div><button class="sw ${r.session.on ? 'on' : ''}" data-r="session"><i></i></button></div>
     <div class="srow"><div><b>Aller dormir</b><small>Chaque soir à ${r.bed.time.replace(':', 'h')}</small></div><button class="sw ${r.bed.on ? 'on' : ''}" data-r="bed"><i></i></button></div>
     <div class="srow"><div><b>Pesée</b><small>Le ${DAYS[r.weigh.day - 1].toLowerCase()} à ${r.weigh.time.replace(':', 'h')}</small></div><button class="sw ${r.weigh.on ? 'on' : ''}" data-r="weigh"><i></i></button></div>
     <div class="srow"><div><b>Petit coup de pouce</b><small>Après 3 jours sans bouger</small></div><button class="sw ${r.nudge.on ? 'on' : ''}" data-r="nudge"><i></i></button></div>
-    <div class="srow-b"><button class="btn ghost" data-times>Changer les jours et heures</button>${pushOk ? `<button class="btn ghost" data-test>Tester</button>` : ''}</div>
+    <div class="srow-b"><button class="btn ghost" data-times>Emploi du temps et heures</button>${pushOk ? `<button class="btn ghost" data-test>Tester</button>` : ''}</div>
   </article>`);
   rc.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { store.update((st) => (st.reminders[b.dataset.r].on = !st.reminders[b.dataset.r].on)); b.classList.toggle('on'); haptic(8); }));
   rc.querySelector('[data-push]')?.addEventListener('click', async () => { try { await sync.enablePush(); toast('Rappels activés ✓'); rerender(); } catch (e) { toast(esc(e.message), 5000); } });
@@ -641,35 +732,51 @@ function editProfile() {
     },
   });
 }
+function weekSheet(ws) {
+  const cur = [...(store.daysFor(ws) || [])];
+  let picked = cur;
+  sheet(`<div class="sh form">
+    <h2>Jours libres de la semaine du ${store.parse(ws).getDate()} ${store.parse(ws).toLocaleDateString('fr-FR', { month: 'long' })}</h2>
+    <p class="muted">Pour cette semaine seulement.</p>
+    ${dayPicker(picked, 'data-ws')}
+    <button class="btn big" data-save>Enregistrer</button></div>`, {
+    onMount: (w, close) => {
+      wirePick(w, 'data-ws', () => picked, (v) => (picked = v), true);
+      w.querySelector('[data-save]').onclick = () => { store.setWeekDays(ws, picked); close(); rerender(); toast('Enregistré ✓'); sync.push().catch(() => {}); };
+    },
+  });
+}
 function timesSheet() {
   const s = S();
-  let days = [...s.days], time = s.reminders.session.time, bed = s.reminders.bed.time, wday = s.reminders.weigh.day;
+  const st = { variable: s.variable, days: [...s.days], time: s.reminders.session.time, timeWe: s.reminders.session.timeWe, bed: s.reminders.bed.time, wday: s.reminders.weigh.day };
   sheet(`<div class="sh form">
-    <h2>Jours et heures</h2>
-    <h3>Jours de séance</h3>
-    <div class="days">${DAYS_S.map((d, i) => `<button data-day="${i + 1}" class="${days.includes(i + 1) ? 'on' : ''}">${d}</button>`).join('')}</div>
-    <h3>Rappel de séance</h3>
-    <div class="chips">${TIMES.map(([t, l]) => `<button data-time="${t}" class="${t === time ? 'on' : ''}">${l}<small>${t.replace(':', 'h')}</small></button>`).join('')}</div>
+    <h2>Emploi du temps</h2>
+    <div class="toggles">
+      <button class="tog radio ${!st.variable ? 'on' : ''}" data-v="0">${icon('cal', 24)}<span><b>Toujours les mêmes jours</b></span><i></i></button>
+      <button class="tog radio ${st.variable ? 'on' : ''}" data-v="1">${icon('sync', 24)}<span><b>Ça change chaque semaine</b><small>Question chaque dimanche soir</small></span><i></i></button>
+    </div>
+    <div data-fixed ${st.variable ? 'hidden' : ''}><h3>Mes jours libres</h3>${dayPicker(st.days)}</div>
+    <h3>Rappel de séance en semaine</h3>${chipPick(WD_TIMES, st.time, 'data-time')}
+    <h3>Rappel de séance le week-end</h3>${chipPick(WE_TIMES, st.timeWe, 'data-twe')}
     <h3>Rappel du coucher</h3>
-    <div class="chips four">${['21:30', '22:00', '22:30', '23:00'].map((t) => `<button data-bed="${t}" class="${t === bed ? 'on' : ''}">${t.replace(':', 'h')}</button>`).join('')}</div>
-    <h3>Jour de pesée</h3>
-    <div class="days">${DAYS_S.map((d, i) => `<button data-wd="${i + 1}" class="${wday === i + 1 ? 'on' : ''}">${d}</button>`).join('')}</div>
+    <div class="chips four">${['21:30', '22:00', '22:30', '23:00'].map((t) => `<button data-bed="${t}" class="${t === st.bed ? 'on' : ''}">${hm(t)}</button>`).join('')}</div>
+    <h3>Jour de pesée</h3>${dayPicker([st.wday], 'data-wd')}
     <button class="btn big" data-save>Enregistrer</button></div>`, {
     cls: 'tall',
     onMount: (w, close) => {
-      const one = (attr, fn) => w.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => { fn(b); haptic(8); }));
-      one('data-day', (b) => { const d = +b.dataset.day; days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort(); b.classList.toggle('on'); });
-      one('data-time', (b) => { time = b.dataset.time; w.querySelectorAll('[data-time]').forEach((x) => x.classList.toggle('on', x === b)); });
-      one('data-bed', (b) => { bed = b.dataset.bed; w.querySelectorAll('[data-bed]').forEach((x) => x.classList.toggle('on', x === b)); });
-      one('data-wd', (b) => { wday = +b.dataset.wd; w.querySelectorAll('[data-wd]').forEach((x) => x.classList.toggle('on', x === b)); });
+      w.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { st.variable = b.dataset.v === '1'; w.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b)); w.querySelector('[data-fixed]').hidden = st.variable; }));
+      wirePick(w, 'data-day', () => st.days, (v) => (st.days = v), true);
+      wirePick(w, 'data-time', null, (v) => (st.time = v));
+      wirePick(w, 'data-twe', null, (v) => (st.timeWe = v));
+      wirePick(w, 'data-bed', null, (v) => (st.bed = v));
+      wirePick(w, 'data-wd', null, (v) => (st.wday = +v));
       w.querySelector('[data-save]').onclick = () => {
-        if (!days.length) return toast('Choisissez au moins un jour 🙂');
-        store.update((st) => { st.days = days; st.reminders.session.time = time; st.reminders.bed.time = bed; st.reminders.weigh.day = wday; });
+        if (!st.variable && !st.days.length) return toast('Choisissez au moins un jour 🙂');
+        store.update((x) => { x.variable = st.variable; x.days = st.days.length ? st.days : x.days; x.reminders.session.time = st.time; x.reminders.session.timeWe = st.timeWe; x.reminders.bed.time = st.bed; x.reminders.weigh.day = st.wday; });
         close(); rerender(); toast('Enregistré ✓');
       };
     },
   });
 }
-
 const SCREENS = { home, plan, stats, me };
 boot();

@@ -1,5 +1,5 @@
 // PAS À PAS — service worker : hors connexion + notifications de rappel
-const CACHE = 'pasapas-v1';
+const CACHE = 'pasapas-v2';
 const CORE = ['./', 'index.html', 'css/app.css', 'config.js', 'js/app.js', 'js/data.js', 'js/store.js', 'js/ui.js', 'js/figure.js',
   'js/session.js', 'js/sync.js', 'js/ble.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/badge.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())));

@@ -30,7 +30,11 @@ export function ensureFamily() {
 }
 
 const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'Europe/Brussels'; } };
-const reminders = (s) => ({ ...s.reminders, session: { ...s.reminders.session, days: s.days } });
+// days = jours libres de CETTE semaine (daysWeek), base = jours habituels (emploi du temps fixe)
+const reminders = (s) => {
+  const ws = store.weekStart(), cur = store.daysFor(ws);
+  return { ...s.reminders, session: { ...s.reminders.session, days: cur || [], daysWeek: s.weekDays[ws] ? ws : null, base: s.variable ? [] : s.days, variable: !!s.variable } };
+};
 
 export async function push() {
   const s = store.get();

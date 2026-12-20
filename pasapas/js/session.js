@@ -313,3 +313,141 @@ export function start(plan, onDone) {
   if (plan.kind === 'bike') return runBike(plan, onDone);
   return runExercises(plan, onDone);
 }
+
+// ═══ Séance vidéo avec un coach (YouTube, contrôles de l'app) ══
+let ytReady = null;
+function loadYT() {
+  if (ytReady) return ytReady;
+  ytReady = new Promise((res, rej) => {
+    if (window.YT?.Player) return res(window.YT);
+    window.onYouTubeIframeAPIReady = () => res(window.YT);
+    const sc = document.createElement('script');
+    sc.src = 'https://www.youtube.com/iframe_api';
+    sc.onerror = () => { ytReady = null; rej(new Error('offline')); };
+    document.head.appendChild(sc);
+    setTimeout(() => rej(new Error('timeout')), 15000);
+  });
+  return ytReady;
+}
+export const thumb = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+
+export function runVideo(plan, video, onDone, onFail) {
+  const el = shell('pl-video');
+  let yt = null, intent = false, dur = video.min * 60, watched = 0, lastT = 0, stuck = 0, poll = null, ended = false, hideT = null;
+  el.innerHTML = `${topbar(0)}
+    <div class="pl-stage" data-stage>
+      <div class="pl-yt"><div id="pl-yt"></div></div>
+      <img class="pl-poster" src="${thumb(video.id)}" alt="">
+      <div class="pl-tap" data-tap>
+        <div class="pl-zone l" data-z="-10"></div><div class="pl-zone r" data-z="10"></div>
+        <button class="pl-pp" data-pp aria-label="Lecture">${icon('play', 40)}</button>
+        <span class="pl-chip" data-chip hidden></span>
+        <button class="pl-fs" data-fs aria-label="Plein écran">${icon('expand', 22)}</button>
+      </div>
+    </div>
+    <div class="pl-coach"><div><small data-coach>${esc(video.coach || 'Votre coach')}</small><b>${esc(video.label)}</b></div></div>
+    <div class="pl-vtime"><b data-cur>0:00</b><span data-left>${clock(dur)}</span></div>
+    <input class="pl-scrub" type="range" min="0" max="1000" value="0" data-scrub aria-label="Avancer ou reculer">
+    <div class="pl-vbtn">
+      <button class="vb" data-seek="-10" aria-label="Reculer de 10 secondes">${icon('back10', 34)}</button>
+      <button class="vb main" data-pp aria-label="Lecture">${icon('play', 34)}</button>
+      <button class="vb" data-seek="10" aria-label="Avancer de 10 secondes">${icon('fwd10', 34)}</button>
+    </div>
+    <p class="pl-hint">Faites les mouvements avec le coach, à votre rythme. Une gêne ? Faites une pause.</p>
+    <button class="btn ghost big" data-end>Terminer la séance</button>`;
+  wireTop(el, () => finish());
+  el.querySelector('[data-voice]').style.visibility = 'hidden';
+  const stage = el.querySelector('[data-stage]');
+  const ppBtns = el.querySelectorAll('[data-pp]');
+  const paintPP = () => { ppBtns.forEach((b) => (b.innerHTML = icon(intent ? 'pause' : 'play', b.classList.contains('main') ? 34 : 40))); stage.classList.toggle('playing', intent); };
+  const showUi = () => { stage.classList.add('ui'); clearTimeout(hideT); hideT = setTimeout(() => intent && stage.classList.remove('ui'), 2500); };
+  const toggle = () => { if (!yt) return; intent = !intent; intent ? yt.playVideo() : yt.pauseVideo(); paintPP(); showUi(); haptic(10); };
+  const seek = (d) => { if (!yt) return; const t = Math.max(0, Math.min(dur - 1, yt.getCurrentTime() + d)); yt.seekTo(t, true); lastT = t; paint(t); showUi(); haptic(8); flash(d); };
+  const flash = (d) => { const z = el.querySelector(`.pl-zone.${d < 0 ? 'l' : 'r'}`); z.textContent = `${d > 0 ? '+' : '−'}${Math.abs(d)} s`; z.classList.remove('fl'); void z.offsetWidth; z.classList.add('fl'); };
+  ppBtns.forEach((b) => (b.onclick = (e) => { e.stopPropagation(); toggle(); }));
+  el.querySelectorAll('[data-seek]').forEach((b) => (b.onclick = () => seek(+b.dataset.seek)));
+  // Toucher la vidéo : pause / lecture ; double-toucher à gauche / à droite : ±10 s
+  let lastTap = 0;
+  el.querySelectorAll('[data-z]').forEach((z) => (z.onclick = (e) => {
+    const now = Date.now();
+    if (now - lastTap < 320) { clearTimeout(z._t); seek(+z.dataset.z); lastTap = 0; return; }
+    lastTap = now; z._t = setTimeout(() => (intent || !yt ? showUi() : null), 330);
+  }));
+  el.querySelector('[data-tap]').addEventListener('click', (e) => { if (e.target === e.currentTarget) toggle(); });
+  el.querySelector('[data-fs]').onclick = async (e) => {
+    e.stopPropagation();
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else { await stage.requestFullscreen(); await screen.orientation?.lock?.('landscape').catch(() => {}); }
+    } catch {}
+  };
+  const scrub = el.querySelector('[data-scrub]');
+  scrub.oninput = () => paint((scrub.value / 1000) * dur, true);
+  scrub.onchange = () => { if (yt) { const t = (scrub.value / 1000) * dur; yt.seekTo(t, true); lastT = t; } };
+  el.querySelector('[data-end]').onclick = () => confirmQuit(() => finish());
+
+  function paint(t, fromScrub) {
+    el.querySelector('[data-cur]').textContent = clock(t);
+    el.querySelector('[data-left]').textContent = '−' + clock(Math.max(0, dur - t));
+    el.querySelector('.pl-prog i').style.width = `${(t / dur) * 100}%`;
+    if (!fromScrub) scrub.value = Math.round((t / dur) * 1000);
+  }
+
+  loadYT().then((YT) => {
+    if (!root) return;
+    yt = new YT.Player('pl-yt', {
+      host: 'https://www.youtube-nocookie.com', videoId: video.id,
+      playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, modestbranding: 1, cc_load_policy: 0, hl: 'fr', autoplay: 1, origin: location.origin },
+      events: {
+        onReady: () => {
+          dur = yt.getDuration() || dur;
+          const a = yt.getVideoData?.().author;
+          if (a) { el.querySelector('[data-coach]').textContent = a; store.update((s) => { s.coachNames ||= {}; s.coachNames[video.id] = a; }); }
+          intent = true; yt.playVideo(); paintPP(); paint(0);
+          // Lecture automatique refusée par le téléphone : on affiche notre bouton « lecture »
+          setTimeout(() => { if (!stage.classList.contains('started') && ![1, 3].includes(yt.getPlayerState?.())) { intent = false; stuck = 0; paintPP(); } }, 2500);
+        },
+        onStateChange: (e) => {
+          if (e.data === 1) dur = yt.getDuration() || dur;
+          if (e.data === 0 && !ended) { ended = true; finish(); }
+          if (e.data === 2 && intent && document.visibilityState === 'visible') { /* pause venue de YouTube */ }
+        },
+        onError: (e) => {
+          if ([2, 5, 100, 101, 150].includes(e.data)) {
+            store.update((s) => { s.badVideos = [...new Set([...(s.badVideos || []), video.id])]; });
+            clearInterval(poll); close();
+            onFail?.('Cette vidéo n’est plus disponible. Choisissez un autre coach.');
+          }
+        },
+      },
+    });
+    poll = setInterval(() => {
+      if (!yt?.getCurrentTime) return;
+      const t = yt.getCurrentTime() || 0, st = yt.getPlayerState?.();
+      const chip = el.querySelector('[data-chip]');
+      if (t > 0.5) stage.classList.add('started');
+      if (intent && t > lastT && t - lastT < 2.5) { watched += t - lastT; stuck = 0; }
+      else if (intent && st !== 2) stuck += .5;
+      // Vidéo qui n'avance pas alors qu'on a lancé la lecture : souvent une publicité YouTube.
+      // On laisse alors la main au lecteur YouTube (pour pouvoir la passer).
+      const ad = intent && stuck >= 3;
+      stage.classList.toggle('let', ad);
+      chip.hidden = !ad; chip.textContent = 'Chargement ou publicité YouTube…';
+      if (t !== lastT) paint(t);
+      lastT = t;
+    }, 500);
+  }).catch(() => { close(); onFail?.('Pas de connexion internet : lancez la séance sans vidéo.'); });
+
+  document.addEventListener('fullscreenchange', () => stage.classList.toggle('fs', !!document.fullscreenElement));
+
+  function finish() {
+    clearInterval(poll);
+    try { yt?.pauseVideo(); } catch {}
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    const min = Math.round(watched / 60);
+    try { yt?.destroy(); } catch {}
+    if (min < 1) { close(); return; }
+    store.update((s) => (s.coach[plan.kind] = video.id));
+    end({ kind: plan.kind === 'homewalk' ? 'walk' : plan.kind, title: plan.title, min, extra: `avec ${el.querySelector('[data-coach]').textContent}` }, onDone);
+  }
+}

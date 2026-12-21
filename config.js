@@ -10,8 +10,10 @@ export const CONFIG = {
   // origine JavaScript + URI de redirection = adresse de l'app. Voir README.
   GOOGLE_CLIENT_ID: '',
 
-  // https://www.strava.com/settings/api → « Authorization Callback Domain » = domaine de l'app
-  STRAVA_CLIENT_ID: '',
+  // Strava : une « application API » par personne (Strava limite chaque appli à 1 athlète).
+  // Chacun la crée depuis SON compte sur https://www.strava.com/settings/api
+  // (Authorization Callback Domain = bourhanelias-collab.github.io). Le secret va dans Supabase.
+  STRAVA_CLIENT_IDS: { isaac: '', justine: '' },
 
   // Projet Supabase (synchro entre les deux téléphones + échange de jeton Strava)
   SUPABASE_URL: 'https://picjglhegxuouapulsqo.supabase.co',

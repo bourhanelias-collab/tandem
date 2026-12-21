@@ -41,6 +41,10 @@ function start() {
   const refresh = () => integ.syncNow().then((ok) => { if (!ok) return; notifyCheers(); checkProgress(); if (current !== 'map') rerender(); });
   refresh();
   setInterval(refresh, 60000);
+  // bracelet et Strava : synchro automatique en arrière-plan (rien à toucher)
+  integ.restoreConnections().then(autoSync);
+  setInterval(autoSync, 15 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync(); });
 }
 
 // Nouveaux badges / looks / niveau : petite fête
@@ -710,6 +714,7 @@ function Profile() {
   el.onclick = async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.dataset.conn && !s.connections[t.dataset.conn] && integ.needsDuo()) { toast(`Lie d'abord vos deux téléphones avec ${THEM().name}`); return duoSheet(); }
     if (t.dataset.conn === 'fitbit') return s.connections.fitbit ? syncFitbit(t) : integ.fitbitConnect();
     if (t.dataset.conn === 'strava') return s.connections.strava ? importStrava(t) : integ.stravaConnect();
     if (t.dataset.how) return setupHelp(t.dataset.how);
@@ -731,11 +736,28 @@ function conn(id, name, sub, on, ok) {
   </div>`;
 }
 
+let autoBusy = false;
+async function autoSync() {
+  const s = S();
+  if (autoBusy || s.demo || !s.me) return;
+  autoBusy = true;
+  let changed = false;
+  try {
+    const p = s.players[s.me];
+    if (s.connections.fitbit && Date.now() - (p.lastHealthSync || 0) > 20 * 60000) { await integ.fitbitSync(7).catch(() => {}); changed = true; }
+    if (s.connections.strava && Date.now() - (s.sync.lastStrava || 0) > 20 * 60000) {
+      await integ.stravaImport(14).catch(() => {});
+      store.update((st) => (st.sync.lastStrava = Date.now())); changed = true;
+    }
+  } finally { autoBusy = false; }
+  if (changed) { checkProgress(); if (current !== 'map') rerender(); }
+}
+
 async function syncFitbit(btn) {
   btn.disabled = true; btn.classList.add('spin');
   try { await integ.fitbitSync(7); toast('Bracelet synchronisé ✓'); rerender(); }
   catch (e) {
-    if (e.reauth) return integ.fitbitConnect(); // jeton Google expiré (1 h) : on repasse par Google
+    if (e.reauth) { toast('Le bracelet doit être reconnecté'); rerender(); return; }
     toast(e.message); btn.disabled = false; btn.classList.remove('spin');
   }
 }
@@ -749,9 +771,9 @@ function setupHelp(id) {
   sheet(`<div class="help">
     <h2>${id === 'fitbit' ? 'Fitbit Air' : 'Connecter Strava'}</h2>
     ${id === 'fitbit'
-      ? `<p>Ton bracelet se jumelle avec l'app <b>Google Health</b> de ton téléphone. La lecture de tes pas, de ton sommeil et de ton cardio dans TANDEM sera activée très bientôt.</p>
+      ? `<p>Ton bracelet se jumelle avec l'app <b>Google Health</b> de ton téléphone. La lecture de tes pas, de ton sommeil et de ton cardio dans TANDEM arrive très vite.</p>
          <p class="muted">En attendant : le Fitbit Air n'a pas de GPS, il utilise celui du téléphone. Lance donc tes footings depuis TANDEM (bouton citron au centre) : distance, allure et parcours sont enregistrés, et tu peux les envoyer sur Strava.</p>`
-      : `<p>La connexion Strava doit d'abord être activée une seule fois par la personne qui a installé TANDEM (voir le fichier README).</p>`}
+      : `<p>La connexion Strava arrive très vite. En attendant, tes footings lancés depuis TANDEM comptent déjà.</p>`}
     <button class="btn" data-close>Compris</button></div>`);
 }
 
@@ -769,6 +791,7 @@ function duoSheet() {
       close();
       if (store.get().demo) store.clearDemo();
       const ok = await integ.syncNow();
+      integ.restoreConnections().then(autoSync);
       toast(ok ? `Lié avec ${THEM().name} ✓` : `Code enregistré — en attente de ${THEM().name}`);
       rerender();
     },

@@ -8,9 +8,10 @@ import { other } from './data.js';
 const REDIRECT = location.origin + location.pathname;
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+const stravaId = () => (CONFIG.STRAVA_CLIENT_IDS || {})[store.get().me] || '';
 export const configured = {
-  fitbit: () => !!CONFIG.GOOGLE_CLIENT_ID,
-  strava: () => !!CONFIG.STRAVA_CLIENT_ID && !!CONFIG.SUPABASE_URL,
+  fitbit: () => !!CONFIG.GOOGLE_CLIENT_ID && !!CONFIG.SUPABASE_URL,
+  strava: () => !!stravaId() && !!CONFIG.SUPABASE_URL,
   sync: () => !!CONFIG.SUPABASE_URL && !!CONFIG.SUPABASE_ANON_KEY,
 };
 
@@ -25,24 +26,59 @@ const SCOPES = [
   'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly',
 ].join(' ');
 
+// ═══ Connexions longue durée ═════════════════════════════════
+// On se connecte UNE fois : le serveur (fonction Supabase tandem-auth)
+// garde le jeton de renouvellement et fournit des jetons d'accès frais.
+// Rien à refaire ensuite, même après une réinstallation de l'app.
+async function auth(body) {
+  const s = store.get();
+  const r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/tandem-auth', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_ANON_KEY },
+    body: JSON.stringify({ duo: s.sync.duoCode, player: s.me, ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Connexion ' + r.status); e.code = j.error; e.reauth = j.error === 'reconnect' || j.error === 'not_connected'; throw e; }
+  return j;
+}
+const CONN = { google: 'fitbit', strava: 'strava' };
+const live = {};
+export async function accessToken(provider) {
+  const c = live[provider];
+  if (c && Date.now() < c.exp - 60000) return c.token;
+  let j;
+  try { j = await auth({ action: 'access', provider }); }
+  catch (e) { if (e.reauth) store.update((st) => (st.connections[CONN[provider]] = null)); throw e; }
+  live[provider] = { token: j.access_token, exp: j.expires_at };
+  store.update((st) => (st.connections[CONN[provider]] = { on: true, athlete: j.label || st.connections[CONN[provider]]?.athlete }));
+  return j.access_token;
+}
+// Au démarrage : si une connexion existe déjà sur le serveur (autre téléphone, réinstallation), on la récupère
+export async function restoreConnections() {
+  const s = store.get();
+  if (!s.sync.duoCode || !s.me || !configured.sync()) return;
+  for (const p of ['google', 'strava']) {
+    if (!s.connections[CONN[p]] && (p === 'google' ? configured.fitbit() : configured.strava())) await accessToken(p).catch(() => {});
+  }
+}
+export const needsDuo = () => !store.get().sync.duoCode;
+
 export function fitbitConnect() {
   const q = new URLSearchParams({
-    client_id: CONFIG.GOOGLE_CLIENT_ID, redirect_uri: REDIRECT, response_type: 'token',
-    scope: SCOPES, include_granted_scopes: 'true', state: 'google',
+    client_id: CONFIG.GOOGLE_CLIENT_ID, redirect_uri: REDIRECT, response_type: 'code',
+    scope: SCOPES, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: 'google',
   });
   location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + q;
 }
 
 async function healthList(type, filter, pageSize = 10000) {
-  const c = store.get().connections.fitbit;
-  if (!c || Date.now() > c.exp) { const e = new Error('Reconnexion Google nécessaire'); e.reauth = true; throw e; }
+  const access = await accessToken('google');
   const out = [];
   let token = '';
   do {
     const q = new URLSearchParams({ filter, pageSize: String(pageSize) });
     if (token) q.set('pageToken', token);
-    const r = await fetch(HEALTH + type + '/dataPoints?' + q, { headers: { Authorization: 'Bearer ' + c.access, Accept: 'application/json' } });
-    if (r.status === 401) { const e = new Error('Reconnexion Google nécessaire'); e.reauth = true; throw e; }
+    const r = await fetch(HEALTH + type + '/dataPoints?' + q, { headers: { Authorization: 'Bearer ' + access, Accept: 'application/json' } });
+    if (r.status === 401) { live.google = null; throw new Error('Google Health : accès refusé'); }
     if (!r.ok) throw new Error(`Google Health (${type}) : ${r.status}`);
     const j = await r.json();
     out.push(...(j.dataPoints || []));
@@ -120,35 +156,16 @@ export async function fitbitSync(days = 7) {
 }
 
 // ═══ STRAVA ══════════════════════════════════════════════════
-// Strava exige un « client secret » pour l'échange de jeton :
-// il est gardé côté serveur (fonction Supabase strava-token).
+// Chacun a sa propre « application API » Strava (Strava limite chaque
+// application à un seul athlète tant qu'elle n'est pas validée).
 export function stravaConnect() {
   const q = new URLSearchParams({
-    client_id: CONFIG.STRAVA_CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
+    client_id: stravaId(), response_type: 'code', redirect_uri: REDIRECT,
     approval_prompt: 'auto', scope: 'read,activity:read_all,activity:write', state: 'strava',
   });
   location.href = 'https://www.strava.com/oauth/mobile/authorize?' + q;
 }
-
-async function stravaToken(body) {
-  const r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/strava-token', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_ANON_KEY },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error('Strava : ' + r.status);
-  const t = await r.json();
-  return { access: t.access_token, refresh: t.refresh_token, exp: t.expires_at * 1000 - 60000, athlete: t.athlete?.firstname };
-}
-
-async function stravaAuth() {
-  let c = store.get().connections.strava;
-  if (!c) throw new Error('Strava non connecté');
-  if (Date.now() > c.exp) {
-    c = { ...c, ...(await stravaToken({ grant_type: 'refresh_token', refresh_token: c.refresh })) };
-    store.update((st) => (st.connections.strava = c));
-  }
-  return 'Bearer ' + c.access;
-}
+const stravaAuth = async () => 'Bearer ' + (await accessToken('strava'));
 
 // Envoie une course enregistrée dans TANDEM vers Strava (fichier GPX)
 export async function stravaUpload(run) {
@@ -198,26 +215,26 @@ function toGPX(run) {
 
 // ═══ Retour OAuth (Fitbit ou Strava) ═════════════════════════
 export async function handleRedirect() {
-  // Google (flux navigateur) : le jeton revient dans le fragment #access_token=…
-  const hp = new URLSearchParams(location.hash.slice(1));
-  if (hp.get('access_token') && hp.get('state') === 'google') {
-    history.replaceState(null, '', REDIRECT);
-    store.update((s) => (s.connections.fitbit = { access: hp.get('access_token'), exp: Date.now() + (+hp.get('expires_in') || 3600) * 1000 - 60000 }));
-    await fitbitSync(14);
-    return 'fitbit';
-  }
-  if (hp.get('error') && hp.get('state') === 'google') { history.replaceState(null, '', REDIRECT); throw new Error('Connexion Google annulée'); }
   const q = new URLSearchParams(location.search);
-  const code = q.get('code'), state = q.get('state');
-  if (!code || !state) return null;
+  const code = q.get('code'), state = q.get('state'), err = q.get('error');
+  if (!state || !(code || err)) return null;
   history.replaceState(null, '', REDIRECT);
-  if (state === 'strava') {
-    const c = await stravaToken({ grant_type: 'authorization_code', code });
-    store.update((s) => (s.connections.strava = c));
-    await stravaImport(30).catch(() => {});
-    return 'strava';
-  }
-  return null;
+  if (err) throw new Error(state === 'google' ? 'Connexion Google annulée' : 'Connexion Strava annulée');
+  const provider = state === 'google' ? 'google' : state === 'strava' ? 'strava' : null;
+  if (!provider) return null;
+  const j = await auth({ action: 'exchange', provider, code, redirect_uri: REDIRECT });
+  live[provider] = { token: j.access_token, exp: j.expires_at };
+  store.update((s) => (s.connections[CONN[provider]] = { on: true, athlete: j.label || undefined }));
+  if (provider === 'google') { await fitbitSync(14); return 'fitbit'; }
+  await stravaImport(30).catch(() => {});
+  return 'strava';
+}
+
+export async function disconnect(conn) {
+  const provider = conn === 'fitbit' ? 'google' : 'strava';
+  await auth({ action: 'disconnect', provider }).catch(() => {});
+  live[provider] = null;
+  store.update((s) => (s.connections[conn] = null));
 }
 
 // ═══ SYNCHRO DUO (Supabase REST) ═════════════════════════════

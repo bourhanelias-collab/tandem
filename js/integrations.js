@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import * as store from './store.js';
 import { other } from './data.js';
 
-const REDIRECT = location.origin + location.pathname;
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, ''); // toujours …/tandem/
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 const stravaId = () => (CONFIG.STRAVA_CLIENT_IDS || {})[store.get().me] || '';

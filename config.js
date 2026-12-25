@@ -8,7 +8,7 @@ export const CONFIG = {
   // Bracelet Google Fitbit Air → API Google Health (remplace l'ancienne API Fitbit).
   // ID client OAuth « Application Web » créé dans la Google Cloud Console (compte PERSONNEL),
   // origine JavaScript + URI de redirection = adresse de l'app. Voir README.
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '939118133173-7i4med3v9rkcr7ifm0mmjqf0oc1im1gm.apps.googleusercontent.com',
 
   // Strava : une « application API » par personne (Strava limite chaque appli à 1 athlète).
   // Chacun la crée depuis SON compte sur https://www.strava.com/settings/api

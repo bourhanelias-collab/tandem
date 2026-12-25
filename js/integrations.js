@@ -96,14 +96,16 @@ export async function fitbitSync(days = 7) {
   const who = s.me;
   const start = store.addDays(store.today(), -(days - 1));
   const startZ = new Date(start + 'T00:00:00').toISOString();
-  const settle = (p) => p.catch((e) => { if (e.reauth) throw e; console.warn(e); return []; });
+  const failed = []; // une donnée en erreur n'empêche pas les autres, mais on le signale
+  const settle = (label, p) => p.catch((e) => { if (e.reauth) throw e; console.warn(e); failed.push(label); return []; });
   const [steps, azm, rhr, sleep, exo] = await Promise.all([
-    settle(healthList('steps', `steps.interval.civil_start_time >= "${start}"`)),
-    settle(healthList('active-zone-minutes', `activeZoneMinutes.interval.civil_start_time >= "${start}"`)),
-    settle(healthList('daily-resting-heart-rate', `dailyRestingHeartRate.date >= "${start}"`)),
-    settle(healthList('sleep', `sleep.interval.end_time >= "${startZ}"`, 25)),
-    settle(healthList('exercise', `exercise.interval.civil_start_time >= "${start}"`, 25)),
+    settle('pas', healthList('steps', `steps.interval.civil_start_time >= "${start}"`)),
+    settle('minutes actives', healthList('active-zone-minutes', `active_zone_minutes.interval.civil_start_time >= "${start}"`)),
+    settle('cardio', healthList('daily-resting-heart-rate', `daily_resting_heart_rate.date >= "${start}"`)),
+    settle('sommeil', healthList('sleep', `sleep.interval.end_time >= "${startZ}"`, 25)),
+    settle('courses', healthList('exercise', `exercise.interval.civil_start_time >= "${start}"`, 25)),
   ]);
+  if (failed.length === 5) throw new Error('Google Health ne répond pas, réessaie plus tard');
   if (store.get().demo) store.clearDemo();
   store.update((st) => {
     const p = st.players[who];
@@ -153,6 +155,7 @@ export async function fitbitSync(days = 7) {
     p.lastHealthSync = Date.now();
   });
   await pushSync().catch(() => {});
+  return failed;
 }
 
 // ═══ STRAVA ══════════════════════════════════════════════════

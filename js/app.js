@@ -755,7 +755,7 @@ async function autoSync() {
 
 async function syncFitbit(btn) {
   btn.disabled = true; btn.classList.add('spin');
-  try { await integ.fitbitSync(7); toast('Bracelet synchronisé ✓'); rerender(); }
+  try { const ko = await integ.fitbitSync(7); toast(ko.length ? `Synchro partielle, pas reçu : ${ko.join(', ')}` : 'Bracelet synchronisé ✓'); rerender(); }
   catch (e) {
     if (e.reauth) { toast('Le bracelet doit être reconnecté'); rerender(); return; }
     toast(e.message); btn.disabled = false; btn.classList.remove('spin');

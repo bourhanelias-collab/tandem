@@ -90,6 +90,21 @@ async function healthList(type, filter, pageSize = 10000) {
 const civil = (c) => c?.date ? `${c.date.year}-${String(c.date.month).padStart(2, '0')}-${String(c.date.day).padStart(2, '0')}` : null;
 const ymd = (d) => d ? `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}` : null;
 
+// Dernière mesure de fréquence cardiaque envoyée par le bracelet (2 dernières heures, sinon 24 h)
+async function latestHeartRate() {
+  for (const h of [2, 24]) {
+    const since = new Date(Date.now() - h * 36e5).toISOString();
+    const pts = await healthList('heart-rate', `heart_rate.sample_time.physical_time >= "${since}"`);
+    let last = null;
+    pts.forEach((x) => {
+      const t = Date.parse(x.heartRate?.sampleTime?.physicalTime), bpm = +x.heartRate?.beatsPerMinute;
+      if (t && bpm && (!last || t > last.t)) last = { t, bpm };
+    });
+    if (last) return last;
+  }
+  return null;
+}
+
 // Récupère les N derniers jours : pas, minutes en zone active, FC repos, sommeil, courses
 export async function fitbitSync(days = 7) {
   const s = store.get();
@@ -98,14 +113,15 @@ export async function fitbitSync(days = 7) {
   const startZ = new Date(start + 'T00:00:00').toISOString();
   const failed = []; // une donnée en erreur n'empêche pas les autres, mais on le signale
   const settle = (label, p) => p.catch((e) => { if (e.reauth) throw e; console.warn(e); failed.push(label); return []; });
-  const [steps, azm, rhr, sleep, exo] = await Promise.all([
+  const [steps, azm, rhr, sleep, exo, hr] = await Promise.all([
     settle('pas', healthList('steps', `steps.interval.civil_start_time >= "${start}"`)),
     settle('minutes actives', healthList('active-zone-minutes', `active_zone_minutes.interval.civil_start_time >= "${start}"`)),
-    settle('cardio', healthList('daily-resting-heart-rate', `daily_resting_heart_rate.date >= "${start}"`)),
+    settle('cardio au repos', healthList('daily-resting-heart-rate', `daily_resting_heart_rate.date >= "${start}"`)),
     settle('sommeil', healthList('sleep', `sleep.interval.end_time >= "${startZ}"`, 25)),
     settle('courses', healthList('exercise', `exercise.interval.civil_start_time >= "${start}"`, 25)),
+    settle('fréquence cardiaque', latestHeartRate()),
   ]);
-  if (failed.length === 5) throw new Error('Google Health ne répond pas, réessaie plus tard');
+  if (failed.length === 6) throw new Error('Google Health ne répond pas, réessaie plus tard');
   if (store.get().demo) store.clearDemo();
   store.update((st) => {
     const p = st.players[who];
@@ -152,6 +168,7 @@ export async function fitbitSync(days = 7) {
       p.xp += Math.round(km * 25);
     });
     p.runs.sort((a, b) => b.start - a.start);
+    if (hr?.t) p.hr = hr; // reste sur ce téléphone (non envoyé à la synchro duo)
     p.lastHealthSync = Date.now();
   });
   await pushSync().catch(() => {});

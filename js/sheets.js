@@ -157,14 +157,16 @@ export function heartSheet() {
   const min = Math.min(...rhrs, 200), max = Math.max(...rhrs, 0);
   const lo = Math.max(30, min - 4), hi = max + 4;
   const pts = days.map((k, i) => { const v = p.days[k]?.rhr; return v ? `${(i / 13) * 100},${100 - ((v - lo) / (hi - lo)) * 100}` : null; }).filter(Boolean);
+  const hr = p.hr && Date.now() - p.hr.t < 24 * 36e5 ? p.hr : null;
+  const hrAt = hr ? (store.today(new Date(hr.t)) === store.today() ? '' : 'hier ') + new Date(hr.t).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) : '';
   const synced = p.lastHealthSync ? new Date(p.lastHealthSync).toLocaleString('fr-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : null;
   sheet(`
     <div class="detail heart-sheet">
       <span class="chip">${icon('heart', 14)} Cœur</span>
-      <h2>Fréquence cardiaque au repos</h2>
-      <div class="night"><div><small>Aujourd'hui</small><b>${p.days[store.today()]?.rhr || '–'}</b><span>bpm au repos</span></div>
+      <h2>Fréquence cardiaque</h2>
+      <div class="night"><div><small>${hr ? `Dernière mesure · ${hrAt}` : 'Dernière mesure'}</small><b>${hr ? hr.bpm : '–'}</b><span>bpm · au repos : ${p.days[store.today()]?.rhr || '–'}</span></div>
         <button class="btn small go" data-refresh>${icon('sync', 15)} Actualiser</button></div>
-      <p class="hint">${synced ? `Dernière synchro du bracelet : ${synced}` : s.connections.fitbit ? 'Pas encore synchronisé' : 'Bracelet pas encore connecté'}</p>
+      <p class="hint">${synced ? `Actualisé : ${synced}. Pour une mesure plus récente, ouvre d'abord l'app Google Health.` : s.connections.fitbit ? 'Pas encore synchronisé' : 'Bracelet pas encore connecté'}</p>
       ${pts.length > 1 ? `<svg class="line-chart" viewBox="-4 -8 108 116" preserveAspectRatio="none"><polyline points="${pts.join(' ')}" /></svg>
       <div class="lc-l"><span>${lo} bpm</span><span>il y a 14 jours → aujourd'hui</span><span>${hi} bpm</span></div>` : ''}
       <div class="facts">
@@ -177,7 +179,8 @@ export function heartSheet() {
     onMount: (w, close) => {
       w.querySelector('[data-refresh]').onclick = (e) => {
         if (!S().connections.fitbit) { close(); toast('Connecte d\'abord le Fitbit Air dans Profil'); return deps.go('me'); }
-        close(); deps.syncFitbit(e.currentTarget);
+        const b = e.currentTarget;
+        deps.syncFitbit(b).then(() => { if (w.isConnected) { close(); heartSheet(); } });
       };
     },
   });

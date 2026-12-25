@@ -43,7 +43,7 @@ function start() {
   setInterval(refresh, 60000);
   // bracelet et Strava : synchro automatique en arrière-plan (rien à toucher)
   integ.restoreConnections().then(autoSync);
-  setInterval(autoSync, 15 * 60000);
+  setInterval(autoSync, 5 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync(); });
 }
 
@@ -180,6 +180,8 @@ function Home() {
   const teamKm = MISSIONS.find((m) => m.id === 'km');
   const teamPr = store.missionProgress(s, teamKm);
   const yday = store.addDays(t, -1);
+  const hrNow = p.hr && Date.now() - p.hr.t < 24 * 36e5 ? p.hr : null; // dernière mesure du bracelet
+  const clock = (ms) => new Date(ms).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' });
 
   const el = h(`
   <section class="screen home">
@@ -227,9 +229,9 @@ function Home() {
         <span class="t-s">hier ${fmtNum(p.days[yday]?.steps || 0)}</span>
       </button>
       <button class="tile t-heart" data-detail="heart">
-        <span class="t-k">${icon('heart', 16)} FC repos</span>
-        <b class="t-v">${d.rhr || '–'}<small>bpm</small></b>
-        <span class="t-s">${d.azm || 0} min en zone active</span>
+        <span class="t-k">${icon('heart', 16)} ${hrNow ? 'Cœur' : 'FC repos'}</span>
+        <b class="t-v">${hrNow ? hrNow.bpm : d.rhr || '–'}<small>bpm</small></b>
+        <span class="t-s">${hrNow ? `à ${clock(hrNow.t)}${d.rhr ? ` · repos ${d.rhr}` : ''}` : `${d.azm || 0} min en zone active`}</span>
       </button>
     </div>
 
@@ -744,7 +746,7 @@ async function autoSync() {
   let changed = false;
   try {
     const p = s.players[s.me];
-    if (s.connections.fitbit && Date.now() - (p.lastHealthSync || 0) > 20 * 60000) { await integ.fitbitSync(7).catch(() => {}); changed = true; }
+    if (s.connections.fitbit && Date.now() - (p.lastHealthSync || 0) > 2 * 60000) { await integ.fitbitSync(7).catch(() => {}); changed = true; }
     if (s.connections.strava && Date.now() - (s.sync.lastStrava || 0) > 20 * 60000) {
       await integ.stravaImport(14).catch(() => {});
       store.update((st) => (st.sync.lastStrava = Date.now())); changed = true;
